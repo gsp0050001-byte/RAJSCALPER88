@@ -128,6 +128,52 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     assert.equal(await value("select count(*) from roles"), 0);
     assert.equal(await value("select count(*) from storage.objects"), 0);
     assert.equal(await value("select count(*) from notifications"), 0);
+    await run("reset role");
+    await run(
+      "update profiles set name='Earlier Member',phone='+919000012345',created_at=now()-interval '30 days' where id='" +
+        user +
+        "'",
+    );
+    await run(
+      "insert into auth.users(id) select gen_random_uuid() from generate_series(1,60)",
+    );
+    await login(admin);
+    assert.equal(
+      await value(
+        "select count(*) from (select * from search_members('','All',null,null) limit 50) m where name='Earlier Member'",
+      ),
+      0,
+    );
+    assert.equal(
+      await value(
+        "select name from search_members('eArLiEr','Disabled',null,'Free') limit 50",
+      ),
+      "Earlier Member",
+    );
+    assert.equal(
+      await value(
+        "select count(*) from search_members('90000 12345','Expired',null,null)",
+      ),
+      1,
+    );
+    assert.equal(
+      await value(
+        "select count(*) from search_members('Earlier','All',null,'VIP')",
+      ),
+      0,
+    );
+    assert.equal(
+      await value(
+        "select count(*) from search_members('Earlier','All',(select id from groups where name='VIP Scalpers'),null)",
+      ),
+      0,
+    );
+    await run("select enable_account('" + user + "',true)");
+    await login(user);
+    assert.equal(
+      await value("select count(*) from search_members('','All',null,null)"),
+      0,
+    );
   } finally {
     await db.close();
   }

@@ -2,19 +2,23 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { db, result } from "../services/db";
 import { Field, B, T } from "../components/ui";
-export function useRows(table: string, select = "*") {
+export function useRows(
+  table: string,
+  select = "*",
+  filters?: Record<string, string | null>,
+) {
   const cache = useQueryClient();
-  const paged = ["posts", "admin_directory", "payment_requests"].includes(
-    table,
-  );
+  const paged = ["posts", "search_members", "payment_requests"].includes(table);
   const q = useInfiniteQuery({
-    queryKey: [table, select],
+    queryKey: [table, select, filters],
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      const rpc = ["list_groups", "dashboard", "admin_directory"].includes(
+      const rpc = ["list_groups", "dashboard", "search_members"].includes(
         table,
       );
-      let request = rpc ? db.rpc(table) : db.from(table).select(select);
+      let request = rpc
+        ? db.rpc(table, filters)
+        : db.from(table).select(select);
       if (table === "posts")
         request = request
           .eq("deleted", false)
