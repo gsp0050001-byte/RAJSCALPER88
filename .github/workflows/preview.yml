@@ -1,11 +1,5 @@
-name: Offline Android preview
+name: Connected Android test build
 on:
-  push:
-    branches: [codex/rajscalper88-android]
-    paths:
-      - '.github/workflows/preview.yml'
-      - 'src/features/access.tsx'
-      - 'app.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,9 +8,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       NODE_ENV: production
       EXPO_NO_TELEMETRY: 1
     steps:
+      - run: test -n "$EXPO_PUBLIC_SUPABASE_URL" && test -n "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -32,7 +29,7 @@ jobs:
         working-directory: android
       - uses: actions/upload-artifact@v4
         with:
-          name: offline-preview-arm64-development-signature
+          name: connected-test-arm64-development-signature
           retention-days: 7
           path: |
             android/app/build/outputs/apk/release/*.apk

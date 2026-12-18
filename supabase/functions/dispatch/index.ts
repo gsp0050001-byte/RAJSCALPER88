@@ -7,6 +7,8 @@ Deno.serve(async (req) => {
     req.headers.get("x-dispatch-secret") !== secret
   )
     return new Response("Denied", { status: 403 });
+  if (!Deno.env.get("EXPO_ACCESS_TOKEN"))
+    return new Response("Push service not configured", { status: 503 });
   const db = createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
@@ -62,6 +64,7 @@ Deno.serve(async (req) => {
           title: "rajscalper88",
           body: r.body,
           channelId: "updates",
+          data: { screen: "inbox" },
         })),
       ),
     });

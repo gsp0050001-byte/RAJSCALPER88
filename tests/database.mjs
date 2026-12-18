@@ -23,6 +23,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
  grant select,insert on storage.objects to authenticated;`);
     for (const f of readdirSync("supabase/migrations").sort())
       await run(readFileSync("supabase/migrations/" + f, "utf8"));
+    assert.equal(await value("select has_function_privilege('anon','public.dashboard()','execute')"),false)
     await run(readFileSync("supabase/seed.sql", "utf8"));
     await run(`insert into auth.users(id) values('${user}'),('${admin}');
  update roles set role='ADMIN' where user_id='${admin}';
@@ -59,10 +60,11 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     await login(admin);
     await run("select decide_payment('" + rejected + "',false,'Unmatched')");
     assert.equal(await value("select count(*) from subscriptions"), 0);
+    assert.equal(await value("select count(*) from notifications where message='Payment pending review'"),2)
     await run(approve);
     await run(approve);
     assert.equal(
-      await value("select count(*) from admin_directory() where tier='VIP'"),
+      await value("select count(*) from search_members('','All',null,'VIP')"),
       1,
     );
     assert.equal((await value("select metrics from dashboard()")).Today, 100);
@@ -105,7 +107,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     );
     assert.equal(
       await value(
-        "select count(*) from notifications where dedupe is not null",
+        `select count(*) from notifications where dedupe is not null and user_id='${user}'`,
       ),
       1,
     );

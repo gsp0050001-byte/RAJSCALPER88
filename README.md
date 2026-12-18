@@ -14,7 +14,7 @@ npm run bundle
 npx expo run:android
 ```
 
-Without both public environment variables the app displays a sample feed and dashboard preview. Change the theme, tap a group and try a reaction. No backend requests or real trading data are needed for the preview. Restart Metro after creating .env. Use a development build for notifications.
+Android requires both Supabase public environment variables. Restart Metro after creating .env. SMS login requires an enabled phone provider. Android push also requires EXPO_PUBLIC_EAS_PROJECT_ID and GOOGLE_SERVICES_JSON for com.rajscalper88.android.
 
 ## Set up staging
 
@@ -62,8 +62,6 @@ The native launch mark leads into separate login and registration forms. Start g
 
 For a standalone responsive design preview, open web/index.html in a browser. It runs without external services. Select Get started to try the three-step wizard or use Explore demo workspace. Practice verification accepts any 10 digits followed by 246810, only in the isolated demo. The web preview does not create accounts, send SMS or access the backend.
 
-## Version 0.3 Android redesign
+## Android 0.4
 
-Tap Explore member & admin demo on the login screen. The member tabs include Feed, Groups, Plans, Signals and Profile. Tap Admin view to open Dashboard, Broadcast, Users, Plans Setup and Settings. Tap the chart to inspect it and use the moon or sun control to change themes. In the offline demo, published setups, member edits, reactions and price changes stay in memory. Demo charts, prices, counts and payments are illustrative. The role switch only appears in the demo. With Supabase configured the database authorizes roles and membership.
-
-Apply 20261218000800_directory_search.sql to staging before using the connected admin directory. It searches names, phone numbers and plan labels and applies status, group and tier filters before pagination. The test fixture includes a member outside the first 50 results.
+Only verified sessions can open dashboards. Assign the first administrator by verified Auth UUID in the database. Configure payment details, plans and group mappings before taking payments. Pending payments alert administrators. The Android app has no practice login or role switch.

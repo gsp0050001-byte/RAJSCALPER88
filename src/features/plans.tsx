@@ -58,6 +58,19 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
                   primary
                   label="Submit for review"
                   on={async () => {
+                    if (
+                      !/^\d+(\.\d{1,2})?$/.test(v.amount || "") ||
+                      Math.round(+v.amount * 100) !== opt.price - opt.discount
+                    )
+                      throw Error("Enter the exact paid amount.");
+                    if (
+                      !/^[A-Z0-9]{6,64}$/i.test(
+                        (v.ref || "").replace(/[\s-]/g, ""),
+                      )
+                    )
+                      throw Error("Check the payment reference.");
+                    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date || ""))
+                      throw Error("Select a payment date.");
                     await run(
                       db.rpc("submit_payment", {
                         opt: opt.id,
@@ -246,7 +259,10 @@ export function Payments({
               {p.status} · {cash(p.amount)} · {p.plan_options?.plans?.name}
             </T>
             <T>
-              {p.profiles?.name} {p.profiles?.phone} · {p.ref}
+              {p.plan_options?.months === 0
+                ? "Lifetime"
+                : p.plan_options?.months + " months"}{" "}
+              · {p.profiles?.name} {p.profiles?.phone} · {p.ref}
             </T>
             <T>
               Paid {p.paid_on} · Submitted{" "}

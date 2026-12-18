@@ -12,7 +12,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { B, Card, T, Row, usePalette, usePrefs } from "../components/ui";
 import { db, result, configured } from "../services/db";
 import { Brand } from "../components/trading";
-import { Preview } from "./preview";
 
 const tour = [
   {
@@ -31,7 +30,7 @@ const tour = [
     items: ["System", "Dark", "Light"],
   },
 ];
-type Page = "login" | "register" | "code" | "wizard" | "demo";
+type Page = "login" | "register" | "code" | "wizard";
 export function Login() {
   const c = usePalette(),
     theme = usePrefs();
@@ -56,10 +55,6 @@ export function Login() {
     if (page === "wizard" && step > 0) jump(step - 1);
     else if (page === "code") navigate(reg ? "register" : "login");
     else {
-      if (page === "demo") {
-        setName("");
-        setDigits("");
-      }
       navigate("login");
     }
   }
@@ -81,7 +76,8 @@ export function Login() {
       return warn("Please enter your display name.");
     if (!/^[0-9]{10}$/.test(digits))
       return warn("Enter a 10-digit mobile number.");
-    if (configured) {
+    if (!configured) return warn("Supabase configuration is missing.");
+    {
       if (wait > 0)
         return warn(
           "Please wait " + wait + " seconds before requesting another code.",
@@ -104,11 +100,7 @@ export function Login() {
   async function verify() {
     if (!/^[0-9]{6}$/.test(pin))
       return warn("Enter the six-digit verification code.");
-    if (!configured) {
-      if (pin !== "246810") return warn("Use the practice code 246810.");
-      navigate("demo");
-      return;
-    }
+    if (!configured) return warn("Sign-in unavailable.");
     await result(db.auth.verifyOtp({ phone: mobile, token: pin, type: "sms" }));
   }
   const input = (
@@ -167,10 +159,6 @@ export function Login() {
       {s}
     </Text>
   );
-  if (page === "demo" && !configured)
-    return (
-      <Preview initial={group} name={name} styleName={style} exit={back} />
-    );
   const message = error ? <T color={c.red}>{error}</T> : null;
   return (
     <ScrollView
@@ -250,20 +238,11 @@ export function Login() {
       ) : page === "code" ? (
         <Card>
           {title("Verify your number")}
-          <T color={c.muted}>
-            {configured ? "Code sent to " : "Practice verification for "}+91
-            ••••••{digits.slice(-4)}
-          </T>
-          {!configured && (
-            <T color={c.gold}>Demo code 246810 · No account will be created.</T>
-          )}
+          <T color={c.muted}>Code sent to +91 ••••••{digits.slice(-4)}</T>
+
           {input("Code", pin, setPin, 6)}
           {message}
-          <B
-            primary
-            label={configured ? "Verify and continue" : "Open demo workspace"}
-            on={verify}
-          />
+          <B primary label="Verify and continue" on={verify} />
           {configured &&
             (wait ? (
               <T>Resend available in {wait}s</T>
@@ -360,16 +339,8 @@ export function Login() {
               on={request}
             />
             <T size={13} color={c.muted}>
-              {configured
-                ? "A verification code will be sent by SMS."
-                : "Practice mode · Use any ten digits. No SMS will be sent."}
+              A verification code will be sent by SMS.
             </T>
-            {!configured && (
-              <B
-                label="Explore member & admin demo"
-                on={() => navigate("demo")}
-              />
-            )}
           </Card>
           <B
             label="Start guided setup  →"
@@ -382,9 +353,7 @@ export function Login() {
             onPress={() =>
               Alert.alert(
                 "Help & privacy",
-                configured
-                  ? "Sign in with the mobile number you registered. Never share your verification code."
-                  : "Use any ten digits and the practice code 246810. No account is created.",
+                "Sign in with your registered phone number. Never share your verification code.",
               )
             }
           >

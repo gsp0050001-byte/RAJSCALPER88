@@ -1,6 +1,6 @@
 import { Brand, Navigation } from "../components/trading";
 import { Login } from "../features/access";
-import { register } from "../services/push";
+import { register, observeNotifications } from "../services/push";
 import { useState, useEffect } from "react";
 import {
   ScrollView,
@@ -42,6 +42,7 @@ export default function Root() {
   const [uid, set] = useState<string | null>(),
     [active, focus] = useState(true);
   useEffect(() => {
+    if (!configured) return;
     const { data } = db.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_OUT") cache.clear();
       set(s?.user.id || null);
@@ -63,13 +64,20 @@ export default function Root() {
       const row = await result(
         db.from("roles").select("role").eq("user_id", uid!).single(),
       );
+      if (!["ADMIN", "USER"].includes(row.role))
+        throw Error("Account unavailable");
       return row.role as string;
     },
   });
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={c.dark ? "light" : "dark"} />
-      {!active ? null : uid === undefined && configured ? (
+      {!configured ? (
+        <Card>
+          <T bold>Server configuration required</T>
+          <T>Contact the administrator for a configured build.</T>
+        </Card>
+      ) : !active && uid ? null : uid === undefined ? (
         <T>Restoring session…</T>
       ) : !uid ? (
         <Login />
@@ -110,6 +118,10 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
           : "Billing";
   const [target, showTarget] = useState<any>(null);
   useEffect(() => {
+    const stop = observeNotifications(uid, () => {
+      go("Notifications");
+      refresh();
+    });
     const channel = db
       .channel("updates")
       .on(
@@ -129,6 +141,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
       )
       .subscribe();
     return () => {
+      stop();
       void db.removeChannel(channel);
     };
   }, []);
