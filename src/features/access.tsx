@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ScrollView,
+  Keyboard,
+  KeyboardAvoidingView,
   View,
   Text,
   Pressable,
@@ -65,6 +67,21 @@ export function Login() {
     });
     return () => h.remove();
   });
+  const submitting = useRef(false);
+  const passwordInput = useRef<TextInput>(null);
+  async function submit() {
+    if (submitting.current) return;
+    submitting.current = true;
+    Keyboard.dismiss();
+    warn("");
+    try {
+      await request();
+    } catch {
+      warn("Unable to connect. Check your connection and try again.");
+    } finally {
+      submitting.current = false;
+    }
+  }
   async function request() {
     const address = email.trim();
     inform("");
@@ -107,6 +124,12 @@ export function Login() {
           fontSize: 17,
           minHeight: 55,
         }}
+        ref={label === "Password" ? passwordInput : undefined}
+        returnKeyType={label === "Password" ? "go" : label === "Email" ? "next" : "done"}
+        onSubmitEditing={() => {
+          if (label === "Password") void submit();
+          if (label === "Email") passwordInput.current?.focus();
+        }}
         accessibilityLabel={label}
         keyboardType={label === "Email" ? "email-address" : "default"}
         autoCapitalize={label === "Your name" ? "words" : "none"}
@@ -140,7 +163,9 @@ export function Login() {
   );
   const message = error ? <T color={c.red}>{error}</T> : null;
   return (
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
     <ScrollView
+      style={{ flex: 1 }}
       key={page + step}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
@@ -297,13 +322,7 @@ export function Login() {
             {input("Email", email, setEmail, 254)}
             <T bold size={13}>Password</T>
             {input("Password", password, setPassword, 128)}
-            {notice ? <T color={c.green}>{notice}</T> : null}
-            {message}
-            <B
-              primary
-              label={reg ? "Create account  →" : "Sign in  →"}
-              on={request}
-            />
+
             <T size={13} color={c.muted}>
               {reg ? "Use at least 8 characters. Confirm your email before signing in." : "Use the email you registered with."}
             </T>
@@ -328,5 +347,15 @@ export function Login() {
         </>
       )}
     </ScrollView>
+    {page !== "wizard" && (
+      <View style={{borderTopWidth: 1, borderColor: c.line, backgroundColor: c.card}}>
+        <View style={{width: "100%", maxWidth: 540, alignSelf: "center", paddingHorizontal: 18, paddingVertical: 12, gap: 8}}>
+          {notice ? <T color={c.green}>{notice}</T> : null}
+          {message}
+          <B primary label={reg ? "Create account" : "Log in to dashboard"} on={submit} />
+        </View>
+      </View>
+    )}
+    </KeyboardAvoidingView>
   );
 }
