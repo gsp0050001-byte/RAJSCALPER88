@@ -34,7 +34,7 @@ update public.roles set role='ADMIN' where user_id='VERIFIED_USER_UUID' returnin
 
 Deploy supabase functions deploy create-member for admin-created accounts. The function requires a valid session, checks the operator role and leaves phone ownership unverified until OTP login. Configure the EAS project and Android FCM v1 credentials, including a GOOGLE_SERVICES_JSON file environment variable for native builds. Enable Expo push access-token security. Store EXPO_ACCESS_TOKEN and a random high-entropy DISPATCH_SECRET in Supabase Edge Function secrets. Deploy with supabase functions deploy dispatch. The dispatcher uses the x-dispatch-secret header in place of user JWTs. Never embed that value in the app.
 
-Enable Cron, Vault and pg_net on staging. Create Vault secrets dispatch_url (the full HTTPS URL of the deployed dispatch function) and dispatch_secret (same value as DISPATCH_SECRET). Run supabase/schedule.sql once. Confirm scheduled jobs succeed. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. A push ticket indicates acceptance only. Receipt polling and per-device retry deduplication remain outstanding.
+Enable Cron, Vault and pg_net on staging. Create Vault secrets dispatch_url (the full HTTPS URL of the deployed dispatch function) and dispatch_secret (same value as DISPATCH_SECRET). Run supabase/schedule.sql once. Confirm scheduled jobs succeed. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. A push ticket indicates acceptance only. The dispatcher checks receipts after 15 minutes and skips recorded device tickets on retry. Validate receipts on staging before rollout.
 
 ## Android releases
 
@@ -53,5 +53,5 @@ The local Node test starts PGlite with minimal Auth and Storage fixtures. It exe
 
 - Core flows include phone OTP, database role checks, post and signal publishing, group targeting, reactions, flat comments, manual approval, subscriptions, server analytics and notifications.
 - Optional email recovery, full media moderation, per-device receipts and advanced alert presentation need further work.
-- Lists currently fetch up to 500 records. Add pagination and large-audience load testing. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
+- Feed, payment history and admin directory use 50-row pages. Search filters loaded pages. Test larger audiences and add server-side search. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
 - For rollback, keep a database backup before each migration. Restore to staging first and verify payment history. Release a tested forward fix or restore the prior app build with a compatible schema. Avoid resetting a live database.
