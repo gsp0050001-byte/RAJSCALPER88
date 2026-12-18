@@ -1,4 +1,4 @@
-import { Preview } from "../features/preview";
+import { Login } from "../features/access";
 import { register } from "../services/push";
 import { useState, useEffect } from "react";
 import {
@@ -18,96 +18,6 @@ import { Feed, Composer } from "../features/feed";
 import { Plans, Payments, Settings } from "../features/plans";
 import { Admin, Groups, Profile } from "../features/members";
 
-function Login() {
-  const [phone, set] = useState(""),
-    [otp, code] = useState(""),
-    [sent, send] = useState(false),
-    [reg, register] = useState(false);
-  const c = usePalette();
-  const mobile = phone.startsWith("+") ? phone : "+91" + phone;
-  return (
-    <ScrollView
-      contentContainerStyle={{
-        padding: 24,
-        gap: 20,
-        paddingTop: configured ? 100 : 20,
-      }}
-    >
-      <T bold color={c.green} size={32}>
-        ϟ rajscalper88
-      </T>
-      <T bold size={24}>
-        Welcome to rajscalper88
-      </T>
-      <T color={c.muted}>Trading setups and community alerts</T>
-      {!configured ? (
-        <>
-          <Appearance />
-          <Preview />
-          <T>Connect Supabase to enable sign-in.</T>
-        </>
-      ) : (
-        <Card>
-          <Row>
-            {["Login", "Register"].map((s, i) => (
-              <B
-                key={s}
-                label={s}
-                primary={reg === !!i}
-                on={() => {
-                  register(!!i);
-                  send(false);
-                }}
-              />
-            ))}
-          </Row>
-          {sent ? (
-            <>
-              <T>Enter the code sent to {mobile}</T>
-              <Field label="Verification code" value={otp} on={code} number />
-              <B
-                primary
-                label="Verify and continue"
-                on={() =>
-                  result(
-                    db.auth.verifyOtp({
-                      phone: mobile,
-                      token: otp,
-                      type: "sms",
-                    }),
-                  )
-                }
-              />
-              <B label="Change number or resend" on={() => send(false)} />
-            </>
-          ) : (
-            <>
-              <Field
-                label="Mobile number (+91 by default)"
-                value={phone}
-                on={set}
-              />
-              <B
-                primary
-                label="Send verification code"
-                on={async () => {
-                  await result(
-                    db.auth.signInWithOtp({
-                      phone: mobile,
-                      options: { shouldCreateUser: reg },
-                    }),
-                  );
-                  send(true);
-                }}
-              />
-            </>
-          )}
-        </Card>
-      )}
-      {configured && <Appearance />}
-    </ScrollView>
-  );
-}
 function Appearance() {
   const { mode, set } = usePrefs();
   return (

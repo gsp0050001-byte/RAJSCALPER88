@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { View, ScrollView } from "react-native";
 import { B, Card, T, Row, usePalette } from "../components/ui";
-export function Preview() {
+export function Preview({ initial = "VIP Scalpers" }: { initial?: string }) {
   const [view, set] = useState("Feed"),
     c = usePalette();
   const [count, react] = useState(false),
-    [group, select] = useState("VIP Scalpers");
+    [group, select] = useState(initial);
   const prices = [
     31, 32, 29, 24, 27, 32, 25, 20, 18, 15, 20, 23, 19, 16, 21, 27, 25, 29, 36,
     31, 34, 40, 35, 32, 39, 49, 45, 51, 58, 55, 54, 60, 64,

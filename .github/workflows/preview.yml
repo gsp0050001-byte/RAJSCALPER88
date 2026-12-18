@@ -4,6 +4,8 @@ on:
     branches: [codex/rajscalper88-android]
     paths:
       - '.github/workflows/preview.yml'
+      - 'src/features/access.tsx'
+      - 'app.json'
   workflow_dispatch:
 permissions:
   contents: read

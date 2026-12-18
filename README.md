@@ -55,3 +55,9 @@ The local Node test starts PGlite with minimal Auth and Storage fixtures. It exe
 - Optional email recovery, full media moderation, per-device receipts and advanced alert presentation need further work.
 - Feed, payment history and admin directory use 50-row pages. Search filters loaded pages. Test larger audiences and add server-side search. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
 - For rollback, keep a database backup before each migration. Restore to staging first and verify payment history. Release a tested forward fix or restore the prior app build with a compatible schema. Avoid resetting a live database.
+
+## Version 0.2 member access
+
+The native launch mark leads into separate login and registration forms. Start guided setup to choose a trading style, group and theme. These choices never grant paid access. Configured builds use Supabase phone verification. The profile trigger imports only a display name from signup metadata. Apply all migrations in timestamp order.
+
+For a standalone responsive design preview, open web/index.html in a browser. It runs without external services. Select Get started to try the three-step wizard or use Explore demo workspace. Practice verification accepts any 10 digits followed by 246810, only in the isolated demo. The web preview does not create accounts, send SMS or access the backend.
