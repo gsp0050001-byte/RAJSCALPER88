@@ -53,7 +53,7 @@ The local Node test starts PGlite with minimal Auth and Storage fixtures. It exe
 
 - Core flows include phone OTP, database role checks, post and signal publishing, group targeting, reactions, flat comments, manual approval, subscriptions, server analytics and notifications.
 - Optional email recovery, full media moderation, per-device receipts and advanced alert presentation need further work.
-- Feed, payment history and admin directory use 50-row pages. Search filters loaded pages. Test larger audiences and add server-side search. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
+- Feed, payment history and admin directory use 50-row pages. The admin directory applies search and filters before pagination. Deploy migration 20261218000800 before updating the app. Feed search filters loaded pages. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
 - For rollback, keep a database backup before each migration. Restore to staging first and verify payment history. Release a tested forward fix or restore the prior app build with a compatible schema. Avoid resetting a live database.
 
 ## Version 0.2 member access
@@ -61,3 +61,9 @@ The local Node test starts PGlite with minimal Auth and Storage fixtures. It exe
 The native launch mark leads into separate login and registration forms. Start guided setup to choose a trading style, group and theme. These choices never grant paid access. Configured builds use Supabase phone verification. The profile trigger imports only a display name from signup metadata. Apply all migrations in timestamp order.
 
 For a standalone responsive design preview, open web/index.html in a browser. It runs without external services. Select Get started to try the three-step wizard or use Explore demo workspace. Practice verification accepts any 10 digits followed by 246810, only in the isolated demo. The web preview does not create accounts, send SMS or access the backend.
+
+## Version 0.3 Android redesign
+
+Tap Explore member & admin demo on the login screen. The member tabs include Feed, Groups, Plans, Signals and Profile. Tap Admin view to open Dashboard, Broadcast, Users, Plans Setup and Settings. Tap the chart to inspect it and use the moon or sun control to change themes. In the offline demo, published setups, member edits, reactions and price changes stay in memory. Demo charts, prices, counts and payments are illustrative. The role switch only appears in the demo. With Supabase configured the database authorizes roles and membership.
+
+Apply 20261218000800_directory_search.sql to staging before using the connected admin directory. It searches names, phone numbers and plan labels and applies status, group and tier filters before pagination. The test fixture includes a member outside the first 50 results.

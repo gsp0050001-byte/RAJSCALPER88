@@ -107,7 +107,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
           <T>{p.benefits || "Community access"}</T>
           {p.plan_options.map((o: any) => (
             <Row key={o.id}>
-              <T>
+              <T bold size={17}>
                 {cash(o.price - o.discount)} ·{" "}
                 {o.months ? o.months + " months" : "Lifetime"}
               </T>

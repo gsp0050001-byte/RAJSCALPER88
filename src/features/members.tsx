@@ -1,11 +1,13 @@
+import { Badge, Metrics } from "../components/trading";
 import { register } from "../services/push";
 import { result } from "../services/db";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { B, T, Card, Row, Photo, usePalette } from "../components/ui";
 import { db, upload } from "../services/db";
 import { useFields, useRows, cash, confirmAction } from "../hooks/data";
 export function Groups({ open }: { open: (id: string) => void }) {
   const { rows, state } = useRows("list_groups");
+  const { v: query, field: input } = useFields();
   const [members, show] = useState<string[]>([]);
   return (
     <>
@@ -17,30 +19,41 @@ export function Groups({ open }: { open: (id: string) => void }) {
         </Card>
       )}
       {state}
-      {rows.map((g) => (
-        <Card key={g.id}>
-          <T bold size={19}>
-            {g.name}
-          </T>
-          {g.member ? (
-            <>
-              <B
-                label="Members"
-                on={async () =>
-                  show(
-                    (await result(db.rpc("member_list", { g: g.id }))).map(
-                      (m: any) => m.name,
-                    ),
-                  )
-                }
+      {input("groups", "Search groups")}
+      {rows
+        .filter((g) =>
+          g.name.toLowerCase().includes(query.groups?.toLowerCase() || ""),
+        )
+        .map((g) => (
+          <Card key={g.id}>
+            <Row>
+              <T bold size={17}>
+                {g.name}
+              </T>
+              <Badge
+                label={g.member ? "Joined" : "Locked"}
+                tone={g.member ? "green" : "gold"}
               />
-              <B primary label="Enter group" on={() => open(g.id)} />
-            </>
-          ) : (
-            <T>Requires an eligible membership</T>
-          )}
-        </Card>
-      ))}
+            </Row>
+            {g.member ? (
+              <>
+                <B
+                  label="Members"
+                  on={async () =>
+                    show(
+                      (await result(db.rpc("member_list", { g: g.id }))).map(
+                        (m: any) => m.name,
+                      ),
+                    )
+                  }
+                />
+                <B primary label="Enter group" on={() => open(g.id)} />
+              </>
+            ) : (
+              <T>Requires an eligible membership</T>
+            )}
+          </Card>
+        ))}
     </>
   );
 }
@@ -105,31 +118,38 @@ export function Profile({ uid }: { uid: string }) {
   );
 }
 export function Admin({ dashboard = false }: { dashboard?: boolean }) {
-  const { rows, state, run, more } = useRows("admin_directory"),
-    groupList = useRows("groups"),
-    options = useRows("plan_options", "*,plans(name)"),
-    payments = useRows("payment_requests"),
-    signals = useRows("signals");
   const { v, field } = useFields(),
     [selected, pick] = useState(""),
     c = usePalette();
   const [group, filter] = useState(""),
     [status, choose] = useState("All");
+  const [tierFilter, setTier] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(v.search?.trim() || ""), 300);
+    return () => clearTimeout(t);
+  }, [v.search]);
+  const { rows, state, run, more } = useRows("search_members", "*", {
+      search_text: search,
+      group_filter: group || null,
+      account_filter: status,
+      plan_filter: tierFilter || null,
+    }),
+    groupList = useRows("groups"),
+    tiers = useRows("plans"),
+    options = useRows("plan_options", "*,plans(name)"),
+    payments = useRows("payment_requests");
   const summary = useRows("dashboard");
   const metrics: Record<string, number> = summary.rows[0]?.metrics || {};
   if (dashboard)
     return (
       summary.state || (
-        <Row>
-          {Object.entries(metrics).map(([k, n]) => (
-            <Card key={k}>
-              <T size={13}>{k}</T>
-              <T bold size={21} color={c.green}>
-                {["Month", "Today"].includes(k) ? cash(n) : n}
-              </T>
-            </Card>
-          ))}
-        </Row>
+        <Metrics
+          items={Object.entries(metrics).map(([k, n]) => [
+            k,
+            ["Month", "Today"].includes(k) ? cash(n) : String(n),
+          ])}
+        />
       )
     );
   return (
@@ -162,24 +182,23 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
           />
         ))}
       </Row>
+      <T bold>Plan</T>
+      <Row>
+        <B label="All plans" primary={!tierFilter} on={() => setTier("")} />
+        {tiers.rows.map((t) => (
+          <B
+            key={t.id}
+            label={t.name}
+            primary={tierFilter === t.name}
+            on={() => setTier(t.name)}
+          />
+        ))}
+      </Row>
       {field("search", "Search name, mobile or plan")}
       {state}
       {rows.map((p) => {
         const term = p,
           tier = p.tier;
-        if (
-          (group && !p.group_ids.includes(group)) ||
-          (status === "Expired" && !p.expired) ||
-          (status === "Active" && (!p.enabled || p.expired)) ||
-          (status === "Disabled" && p.enabled)
-        )
-          return null;
-        if (
-          !(p.name + " " + p.phone + " " + tier)
-            .toLowerCase()
-            .includes(v.search?.toLowerCase() || "")
-        )
-          return null;
         const plan = (opt: string | null) =>
           confirmAction("Change membership for " + p.name + "?", () =>
             run(db.rpc("change_plan", { member: p.id, opt })),

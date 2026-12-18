@@ -1,3 +1,4 @@
+import { Brand, Navigation } from "../components/trading";
 import { Login } from "../features/access";
 import { register } from "../services/push";
 import { useState, useEffect } from "react";
@@ -153,10 +154,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
     <>
       <View className="flex-row items-center justify-between px-4 py-3">
         <Row>
-          <Ionicons name="pulse" color={c.green} size={26} />
-          <T bold size={20}>
-            rajscalper88
-          </T>
+          <Brand />
           {admin && <T color={c.gold}>Admin</T>}
         </Row>
         <Pressable
@@ -273,40 +271,14 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
           </>
         )}
       </ScrollView>
-      <View
-        style={{
-          flexDirection: "row",
-          borderTopWidth: 1,
-          borderColor: c.line,
-          backgroundColor: c.card,
+      <Navigation
+        admin={admin}
+        page={page}
+        on={(s) => {
+          filter("");
+          go(s);
         }}
-      >
-        {tabs.map((s, i) => (
-          <Pressable
-            key={s}
-            style={{
-              flex: 1,
-              alignItems: "center",
-              paddingVertical: 11,
-              borderTopWidth: 2,
-              borderColor: s === page ? c.green : "transparent",
-            }}
-            onPress={() => {
-              filter("");
-              go(s);
-            }}
-          >
-            <Ionicons
-              name={icons[i] as any}
-              color={s === page ? c.green : c.muted}
-              size={21}
-            />
-            <T size={11} color={s === page ? c.green : c.muted}>
-              {s}
-            </T>
-          </Pressable>
-        ))}
-      </View>
+      />
     </>
   );
 }

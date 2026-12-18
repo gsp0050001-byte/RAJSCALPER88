@@ -1,3 +1,4 @@
+import { Levels, Badge, Chips } from "../components/trading";
 import { useState } from "react";
 import { View, ScrollView } from "react-native";
 import { T, B, Card, Row, Photo, usePalette } from "../components/ui";
@@ -48,33 +49,23 @@ export function Feed({
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
   return (
     <>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <Row>
-          <B label="All" primary={!group} on={() => filter("")} />
-          {groups.rows
-            .filter((g) => g.member || admin)
-            .map((g) => (
-              <B
-                key={g.id}
-                label={g.name}
-                primary={group === g.id}
-                on={() => filter(g.id)}
-              />
-            ))}
-        </Row>
-      </ScrollView>
+      <Chips
+        items={[
+          "All",
+          ...groups.rows.filter((g) => g.member || admin).map((g) => g.name),
+        ]}
+        value={groups.rows.find((g) => g.id === group)?.name || "All"}
+        on={(name) =>
+          filter(groups.rows.find((g) => g.name === name)?.id || "")
+        }
+      />
       {field("search", "Search setups and updates")}
       {signal && (
-        <Row>
-          {statuses.map((s) => (
-            <B
-              key={s}
-              label={s}
-              primary={status === s}
-              on={() => pick(s === status ? "" : s)}
-            />
-          ))}
-        </Row>
+        <Chips
+          items={["All", ...statuses]}
+          value={status || "All"}
+          on={(x) => pick(x === "All" ? "" : x)}
+        />
       )}
       {q.state || (!items.length && <T color={c.muted}>No matching posts</T>)}
       {items.map((p) => (
@@ -101,6 +92,8 @@ function Post({ p, admin, uid, run }: any) {
     [edit, toggle] = useState(false);
   const update = (patch: any) =>
     run(db.from("posts").update(patch).eq("id", p.id));
+  const [moreEmoji, toggleEmoji] = useState(false);
+  const [reply, toggleReply] = useState(false);
   const emojis = Array.from(
     new Set<string>([
       "🔥",
@@ -141,31 +134,14 @@ function Post({ p, admin, uid, run }: any) {
         <Photo key={i.path} path={i.path} bucket="charts" />
       ))}
       {s && (
-        <Row>
-          {[
-            ["Entry", s.entry + (s.entry_high ? " – " + s.entry_high : "")],
-            ["Stop loss", s.sl],
-            ["Target 1", s.target1],
-            ["Target 2", s.target2],
-          ].map(([k, n]) => (
-            <View
-              key={k}
-              style={{
-                width: "47%",
-                backgroundColor: c.bg,
-                padding: 9,
-                borderRadius: 9,
-              }}
-            >
-              <T size={12} color={c.muted}>
-                {k}
-              </T>
-              <T bold color={k === "Stop loss" ? c.red : c.green}>
-                {n}
-              </T>
-            </View>
-          ))}
-        </Row>
+        <Levels
+          values={[
+            s.entry + (s.entry_high ? " – " + s.entry_high : ""),
+            s.sl,
+            s.target1,
+            s.target2,
+          ].map(String)}
+        />
       )}
       {p.reactions_enabled && (
         <>
@@ -180,11 +156,20 @@ function Post({ p, admin, uid, run }: any) {
               />
             ))}
           </Row>
-          {field("emoji", "Custom emoji")}{" "}
+          <Row>
+            <B label="＋ Emoji" on={() => toggleEmoji(!moreEmoji)} />
+            {p.comments_enabled && (
+              <B
+                label={"Comments · " + p.comments.length}
+                on={() => toggleReply(!reply)}
+              />
+            )}
+          </Row>
+          {moreEmoji && field("emoji", "Custom emoji")}
           {!!v.emoji && <B label="React" on={() => react(v.emoji)} />}
         </>
       )}
-      {p.comments_enabled && (
+      {p.comments_enabled && (reply || !p.reactions_enabled) && (
         <>
           {p.comments.map((x: any) => (
             <Row key={x.id}>
@@ -299,12 +284,40 @@ export function Composer({ uid }: { uid: string }) {
     [ids, choose] = useState<string[]>([]),
     [image, attach] = useState(""),
     [sell, side] = useState(false);
+  const c = usePalette();
   const { rows, run } = useRows("groups");
+  const [expanded, expand] = useState(false);
   const [comments, allowComments] = useState(true),
     [reactions, allowReactions] = useState(true),
     [notify, allowPush] = useState(true);
+  if (!expanded)
+    return (
+      <Row>
+        <B
+          label="＋ New broadcast"
+          on={() => {
+            kind(false);
+            expand(true);
+          }}
+        />
+        <B
+          label="＋ Share signal"
+          primary
+          on={() => {
+            kind(true);
+            expand(true);
+          }}
+        />
+      </Row>
+    );
   return (
     <Card>
+      <Row>
+        <T bold size={18}>
+          Share chart setup
+        </T>
+        <B label="Close" on={() => expand(false)} />
+      </Row>
       <Row>
         <B label="Broadcast" primary={!signal} on={() => kind(false)} />
         <B label="Signal" primary={signal} on={() => kind(true)} />
@@ -314,22 +327,49 @@ export function Composer({ uid }: { uid: string }) {
       {signal && (
         <>
           <B label={sell ? "SELL" : "BUY"} on={() => side(!sell)} />
-          {[
-            "symbol",
-            "market",
-            "timeframe",
-            "entry",
-            "entry_high",
-            "sl",
-            "target1",
-            "target2",
-          ].map((k, i) =>
-            field(
-              k,
-              k === "entry_high" ? "Entry upper limit (optional)" : k,
-              i >= 3,
-            ),
-          )}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {[
+              "symbol",
+              "market",
+              "timeframe",
+              "entry",
+              "entry_high",
+              "sl",
+              "target1",
+              "target2",
+            ].map((k, i) => (
+              <View key={k} style={{ flexBasis: "46%", flexGrow: 1, gap: 5 }}>
+                <T color={k === "sl" ? c.red : c.muted} size={12}>
+                  {
+                    [
+                      "Symbol",
+                      "Market",
+                      "Timeframe",
+                      "Entry",
+                      "Entry high",
+                      "Stop loss",
+                      "Target 1",
+                      "Target 2",
+                    ][i]
+                  }
+                </T>
+                {field(
+                  k,
+                  [
+                    "NIFTY",
+                    "Index",
+                    "5 min",
+                    "Price",
+                    "Optional",
+                    "Price",
+                    "Price",
+                    "Price",
+                  ][i],
+                  i >= 3,
+                )}
+              </View>
+            ))}
+          </View>
         </>
       )}
       <B
@@ -399,6 +439,7 @@ export function Composer({ uid }: { uid: string }) {
               );
               set({});
               attach("");
+              expand(false);
             },
           )
         }

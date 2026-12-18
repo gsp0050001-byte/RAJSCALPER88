@@ -28,24 +28,24 @@ export function usePalette() {
     system = useColorScheme();
   return (mode === "System" ? system === "dark" : mode === "Dark")
     ? {
-        bg: "#0b1118",
-        card: "#19232e",
+        bg: "#070e16",
+        card: "#101c28",
         text: "#f2f7fa",
         muted: "#afbecb",
         line: "#344251",
-        green: "#20e59b",
+        green: "#4be7b2",
         gold: "#ffcd61",
         red: "#ff9199",
         ink: "#062218",
         dark: true,
       }
     : {
-        bg: "#f2f6f9",
+        bg: "#f5f8fa",
         card: "#fff",
-        text: "#132332",
+        text: "#0e2336",
         muted: "#506171",
-        line: "#cedae2",
-        green: "#00734c",
+        line: "#dce5ea",
+        green: "#00835f",
         gold: "#895600",
         red: "#ae2035",
         ink: "#fff",
@@ -70,6 +70,7 @@ export function T({
         color: color || c.text,
         fontSize: size,
         fontWeight: bold ? "700" : "400",
+        letterSpacing: size >= 20 ? -0.65 : 0,
         lineHeight: size * 1.4,
       }}
     >
@@ -81,8 +82,16 @@ export function Card({ children }: { children: ReactNode }) {
   const c = usePalette();
   return (
     <View
-      className="rounded-2xl p-4 gap-3"
-      style={{ backgroundColor: c.card, borderWidth: 1, borderColor: c.line }}
+      style={{
+        backgroundColor: c.card,
+        borderRadius: 16,
+        padding: 15,
+        gap: 10,
+        borderWidth: 1,
+        borderColor: c.line,
+        elevation: c.dark ? 0 : 2,
+        shadowColor: "#8298a8",
+      }}
     >
       {children}
     </View>
@@ -90,7 +99,16 @@ export function Card({ children }: { children: ReactNode }) {
 }
 export function Row({ children }: { children: ReactNode }) {
   return (
-    <View className="flex-row flex-wrap items-center gap-2">{children}</View>
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 8,
+      }}
+    >
+      {children}
+    </View>
   );
 }
 export function B({
@@ -114,7 +132,7 @@ export function B({
         borderColor: primary ? c.green : c.line,
         borderWidth: 1,
         paddingHorizontal: 13,
-        minHeight: 46,
+        minHeight: primary ? 46 : 41,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: primary ? c.green : c.card,

@@ -11,6 +11,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { B, Card, T, Row, usePalette, usePrefs } from "../components/ui";
 import { db, result, configured } from "../services/db";
+import { Brand } from "../components/trading";
 import { Preview } from "./preview";
 
 const tour = [
@@ -166,14 +167,18 @@ export function Login() {
       {s}
     </Text>
   );
+  if (page === "demo" && !configured)
+    return (
+      <Preview initial={group} name={name} styleName={style} exit={back} />
+    );
   const message = error ? <T color={c.red}>{error}</T> : null;
   return (
     <ScrollView
       key={page + step}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
-        padding: 20,
-        gap: 23,
+        padding: 18,
+        gap: 17,
         width: "100%",
         maxWidth: 540,
         alignSelf: "center",
@@ -187,15 +192,7 @@ export function Login() {
           justifyContent: "space-between",
         }}
       >
-        <Row>
-          <Ionicons name="pulse" size={31} color={c.green} />
-          <T bold size={21}>
-            rajscalper
-            <T bold size={21} color={c.green}>
-              88
-            </T>
-          </T>
-        </Row>
+        <Brand />
         <Pressable
           accessibilityLabel="Toggle theme"
           hitSlop={12}
@@ -208,15 +205,7 @@ export function Login() {
           />
         </Pressable>
       </View>
-      {page === "demo" ? (
-        <>
-          <B label="Exit demo" on={back} />
-          <T bold>
-            {name ? "Welcome, " + name : "Demo workspace"} · {style}
-          </T>
-          <Preview initial={group} />
-        </>
-      ) : page === "wizard" ? (
+      {page === "wizard" ? (
         <>
           <View
             style={{ flexDirection: "row", justifyContent: "space-between" }}
@@ -285,35 +274,84 @@ export function Login() {
         </Card>
       ) : (
         <>
-          <View style={{ marginTop: 10 }}>
-            {title("See the setup.")}
-            <Text
+          <View
+            style={{
+              alignItems: "center",
+              gap: 6,
+              paddingTop: 10,
+              paddingBottom: 6,
+            }}
+          >
+            <View
               style={{
-                fontSize: 31,
-                fontWeight: "800",
-                letterSpacing: -1,
-                color: c.green,
+                width: 68,
+                height: 68,
+                borderRadius: 23,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.green + "15",
               }}
             >
-              Know the levels.
+              <Ionicons name="pulse" color={c.green} size={45} />
+            </View>
+            <Text
+              style={{
+                color: c.text,
+                fontWeight: "800",
+                fontSize: 26,
+                letterSpacing: -1,
+              }}
+            >
+              {reg ? "Create your account" : "Welcome to rajscalper88"}
             </Text>
+            <T color={c.muted} size={14}>
+              {reg
+                ? "Join your trading community"
+                : "See the setup. Know the levels."}
+            </T>
           </View>
           <Card>
-            {title(reg ? "Create your account" : "Welcome back")}
-            <T color={c.muted}>
-              {reg
-                ? "Set up your member profile."
-                : "Log in to access signals and groups."}
+            <View
+              style={{
+                flexDirection: "row",
+                backgroundColor: c.bg,
+                borderRadius: 12,
+                padding: 4,
+                marginBottom: 4,
+              }}
+            >
+              {["Login", "Register"].map((x, i) => (
+                <Pressable
+                  key={x}
+                  onPress={() => navigate(i ? "register" : "login")}
+                  style={{
+                    flex: 1,
+                    minHeight: 44,
+                    justifyContent: "center",
+                    alignItems: "center",
+                    backgroundColor: reg === !!i ? c.card : "transparent",
+                    borderRadius: 9,
+                    borderWidth: 1,
+                    borderColor: reg === !!i ? c.line : "transparent",
+                  }}
+                >
+                  <T bold size={14} color={reg === !!i ? c.green : c.muted}>
+                    {x}
+                  </T>
+                </Pressable>
+              ))}
+            </View>
+            {reg && (
+              <>
+                <T bold size={13}>
+                  Display name
+                </T>
+                {input("Your name", name, setName, 60, false)}
+              </>
+            )}
+            <T bold size={13}>
+              Mobile number
             </T>
-            <Row>
-              <B label="Log in" primary={!reg} on={() => navigate("login")} />
-              <B
-                label="Register"
-                primary={reg}
-                on={() => navigate("register")}
-              />
-            </Row>
-            {reg && input("Display name", name, setName, 60, false)}
             {input("Mobile number", digits, setDigits, 10)}
             {message}
             <B
@@ -327,7 +365,10 @@ export function Login() {
                 : "Practice mode · Use any ten digits. No SMS will be sent."}
             </T>
             {!configured && (
-              <B label="Explore demo workspace" on={() => navigate("demo")} />
+              <B
+                label="Explore member & admin demo"
+                on={() => navigate("demo")}
+              />
             )}
           </Card>
           <B
