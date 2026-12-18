@@ -1,0 +1,4 @@
+project_id = "rajscalper88"
+[functions.dispatch]
+verify_jwt = false
+

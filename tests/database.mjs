@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+
+test("membership, RLS, private proof and serialized decisions", async () => {
+  const db = new PGlite();
+  const run = (s) => db.exec(s);
+  const value = async (s) => Object.values((await db.query(s)).rows[0])[0];
+  const user = "00000000-0000-4000-8000-000000000001",
+    admin = user.slice(0, -1) + "2";
+  const login = (id) =>
+    run("reset role; set role authenticated; set app.uid='" + id + "'");
+  try {
+    await run(`create role authenticated; create role anon;
+ create schema auth;create schema storage;
+ grant usage on schema auth,storage to authenticated;
+ create function auth.uid() returns uuid language sql stable as $$select current_setting('app.uid',true)::uuid$$;
+ create table auth.users(id uuid primary key,phone text,email text);
+ create table storage.buckets(id text,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+ create table storage.objects(bucket_id text,name text);
+ alter table storage.objects enable row level security;
+ grant select,insert on storage.objects to authenticated;`);
+    for (const f of readdirSync("supabase/migrations").sort())
+      await run(readFileSync("supabase/migrations/" + f, "utf8"));
+    await run(readFileSync("supabase/seed.sql", "utf8"));
+    await run(`insert into auth.users(id) values('${user}'),('${admin}');
+ update roles set role='ADMIN' where user_id='${admin}';
+ insert into plan_options(plan_id,months,price) select id,1,100 from plans where name='VIP';
+ insert into plan_groups(plan_id,group_id) select p.id,g.id from plans p,groups g where p.name='VIP' and g.name='VIP Scalpers';
+ insert into posts(title,author) values('Private','${admin}');
+ insert into post_groups(post_id,group_id) select p.id,g.id from posts p,groups g where g.name='VIP Scalpers'`);
+    await login(user);
+    assert.equal(await value("select count(*) from posts"), 0);
+    await assert.rejects(
+      run("update roles set role='ADMIN'"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      run("update payment_requests set status='APPROVED'"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      run("select private_term(auth.uid(),null,null)"),
+      /permission denied/,
+    );
+    await run(
+      `insert into storage.objects values('proofs','${user}/1'),('proofs','${user}/2')`,
+    );
+    const submit = (ref, i) =>
+      value(
+        `select submit_payment(id,100,'${ref}',current_date,'${user}/${i}') from plan_options`,
+      );
+    const id = await submit("Test-1234", 1);
+    await assert.rejects(submit("TEST1234", 2), /duplicate/);
+    const rejected = await submit("Another1", 2);
+    const approve = "select decide_payment('" + id + "',true)";
+    await assert.rejects(run(approve), /Forbidden/);
+    await login(admin);
+    await run("select decide_payment('" + rejected + "',false,'Unmatched')");
+    assert.equal(await value("select count(*) from subscriptions"), 0);
+    await run(approve);
+    await run(approve);
+    assert.equal(
+      await value("select count(*) from admin_directory() where tier='VIP'"),
+      1,
+    );
+    assert.equal((await value("select metrics from dashboard()")).Today, 100);
+    await run(
+      `select publish_post('{"title":"Second","market":"Index","symbol":"TEST","side":"BUY","entry":"10","sl":"9","target1":"11","target2":"12","timeframe":"5m"}',array[(select id from groups where name='VIP Scalpers')],'',true)`,
+    );
+    await run("update signals set status='Target 1 Hit'");
+    await run("insert into storage.objects values('proofs','" + admin + "/1')");
+    const own = await value(
+      "select submit_payment(id,100,'SELF123',current_date,'" +
+        admin +
+        "/1') from plan_options",
+    );
+    await assert.rejects(
+      run("select decide_payment('" + own + "',true)"),
+      /Self review/,
+    );
+
+    assert.equal(await value("select count(*) from subscriptions"), 1);
+    await login(user);
+    assert.equal(await value("select count(*) from posts"), 2);
+    assert.equal(await value("select count(*) from storage.objects"), 2);
+    assert.equal(await value("select count(*) from notifications"), 4);
+    await assert.rejects(run("select claim_jobs()"), /permission denied/);
+    await run(
+      "reset role;update subscriptions set starts=now()-interval '2 days',expires=now()-interval '1 day'",
+    );
+    await login(user);
+    assert.equal(await value("select count(*) from posts"), 0);
+    assert.equal(await value("select count(*) from payment_requests"), 2);
+  } finally {
+    await db.close();
+  }
+});
