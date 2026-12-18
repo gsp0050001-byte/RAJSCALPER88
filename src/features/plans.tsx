@@ -1,0 +1,369 @@
+import { useState } from "react";
+import { B, T, Card, Row, Photo, usePalette } from "../components/ui";
+import { db, upload } from "../services/db";
+import { useFields, useRows, cash, confirmAction } from "../hooks/data";
+export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
+  const { rows, state, run } = useRows(
+      "plans",
+      "*,plan_options(*),plan_groups(*)",
+    ),
+    groups = useRows("groups"),
+    settings = useRows("app_settings").rows[0];
+  const { v, set, field } = useFields(),
+    [opt, choose] = useState<any>(),
+    [proof, attach] = useState(""),
+    c = usePalette();
+  if (opt)
+    return (
+      <Card>
+        <T bold size={20}>
+          {opt.name} · {cash(opt.price - opt.discount)}
+        </T>
+        <B label="Change plan" on={() => choose(null)} />
+        <T>Pay externally and submit proof for admin review.</T>
+        {settings?.upi && <T bold>UPI · {settings.upi}</T>}
+        {settings?.qr && <Photo path={settings.qr} bucket="qr" />}
+        {settings?.bank && <T>{settings.bank}</T>}
+        {!(settings?.upi || settings?.bank || settings?.qr) ? (
+          <T>Payment instructions unavailable</T>
+        ) : (
+          <>
+            {field("ref", "Transaction reference")}
+            {field("amount", "Paid amount in ₹", true)}
+            {field("date", "Payment date YYYY-MM-DD")}
+            <B
+              label={proof ? "Replace screenshot" : "Upload screenshot"}
+              on={async () => attach((await upload("proofs", uid)) || proof)}
+            />
+            {proof && (
+              <>
+                <Photo bucket="proofs" path={proof} />
+                <B
+                  primary
+                  label="Submit for review"
+                  on={async () => {
+                    await run(
+                      db.rpc("submit_payment", {
+                        opt: opt.id,
+                        reference: v.ref,
+                        paise: Math.round(+v.amount * 100),
+                        paid: v.date,
+                        image: proof,
+                      }),
+                    );
+                    choose(null);
+                    attach("");
+                    set({});
+                    require("react-native").Alert.alert(
+                      "Pending review",
+                      "Track this payment in Profile.",
+                    );
+                  }}
+                />
+              </>
+            )}
+          </>
+        )}
+      </Card>
+    );
+  return (
+    <>
+      {admin && (
+        <Card>
+          {field("name", "Plan name")}
+          {field("benefits", "Benefits")}
+          <B
+            label="Create plan"
+            on={() =>
+              run(
+                db.from("plans").insert({ name: v.name, benefits: v.benefits }),
+              )
+            }
+          />
+        </Card>
+      )}
+      {state}
+      {rows.map((p) => (
+        <Card key={p.id}>
+          <T bold size={20} color={p.name.includes("Gold") ? c.gold : c.green}>
+            {p.name}
+          </T>
+          <T>{p.benefits || "Community access"}</T>
+          {p.plan_options.map((o: any) => (
+            <Row key={o.id}>
+              <T>
+                {cash(o.price - o.discount)} ·{" "}
+                {o.months ? o.months + " months" : "Lifetime"}
+              </T>
+              <B
+                label={admin ? (o.enabled ? "Disable" : "Enable") : "Select"}
+                primary={!admin}
+                on={() =>
+                  admin
+                    ? run(
+                        db
+                          .from("plan_options")
+                          .update({ enabled: !o.enabled })
+                          .eq("id", o.id),
+                      )
+                    : choose({ ...o, name: p.name })
+                }
+              />
+            </Row>
+          ))}
+          {admin && (
+            <>
+              <B
+                label={p.enabled ? "Disable plan" : "Enable plan"}
+                on={() =>
+                  run(
+                    db
+                      .from("plans")
+                      .update({ enabled: !p.enabled })
+                      .eq("id", p.id),
+                  )
+                }
+              />
+              {field(p.id + "name", "Updated plan name")}
+              {field(p.id + "info", "Updated benefits")}
+              <B
+                label="Save details"
+                on={() =>
+                  run(
+                    db
+                      .from("plans")
+                      .update({
+                        name: v[p.id + "name"] || p.name,
+                        benefits: v[p.id + "info"] || p.benefits,
+                      })
+                      .eq("id", p.id),
+                  )
+                }
+              />
+              {!p.free && (
+                <>
+                  {field(
+                    p.id + "m",
+                    "Months 1 / 3 / 6 / 12 / 0 lifetime",
+                    true,
+                  )}
+                  {field(p.id + "p", "Price ₹", true)}
+                  {field(p.id + "d", "Discount ₹", true)}
+                  <B
+                    label="Add price option"
+                    on={() =>
+                      run(
+                        db
+                          .from("plan_options")
+                          .insert({
+                            plan_id: p.id,
+                            months: +v[p.id + "m"],
+                            price: Math.round(+v[p.id + "p"] * 100),
+                            discount: Math.round(+(v[p.id + "d"] || 0) * 100),
+                          }),
+                      )
+                    }
+                  />
+                </>
+              )}
+              <T>Included groups</T>
+              <Row>
+                {groups.rows.map((g) => {
+                  const link = p.plan_groups.find(
+                    (l: any) => l.group_id === g.id,
+                  );
+                  return (
+                    <B
+                      key={g.id}
+                      label={g.name}
+                      primary={!!link}
+                      on={() =>
+                        confirmAction("Change access to " + g.name + "?", () =>
+                          run(
+                            link
+                              ? db
+                                  .from("plan_groups")
+                                  .delete()
+                                  .eq("id", link.id)
+                              : db
+                                  .from("plan_groups")
+                                  .insert({ plan_id: p.id, group_id: g.id }),
+                          ),
+                        )
+                      }
+                    />
+                  );
+                })}
+              </Row>
+            </>
+          )}
+        </Card>
+      ))}
+    </>
+  );
+}
+export function Payments({
+  uid,
+  admin = false,
+}: {
+  uid: string;
+  admin?: boolean;
+}) {
+  const { rows, state, run } = useRows(
+    "payment_requests",
+    "*,profiles!payment_requests_user_id_fkey(name,phone),plan_options(months,plans(name))",
+  );
+  const { field, v } = useFields(),
+    [show, set] = useState("");
+  return (
+    <>
+      <T bold size={18}>
+        Payment history
+      </T>
+      {state}
+      {rows
+        .sort(
+          (a, b) =>
+            Number(b.status === "PENDING") - Number(a.status === "PENDING"),
+        )
+        .map((p) => (
+          <Card key={p.id}>
+            <T bold>
+              {p.status} · {cash(p.amount)} · {p.plan_options?.plans?.name}
+            </T>
+            <T>
+              {p.profiles?.name} {p.profiles?.phone} · {p.ref}
+            </T>
+            <T>
+              Paid {p.paid_on} · Submitted{" "}
+              {new Date(p.created_at).toLocaleString()}
+            </T>
+            {!!p.reason && <T>{p.reason}</T>}
+            <B label="View proof" on={() => set(p.id === show ? "" : p.id)} />
+            {show === p.id && (
+              <>
+                <Photo bucket="proofs" path={p.proof} />
+                {admin && p.user_id !== uid && p.status === "PENDING" && (
+                  <>
+                    <B
+                      primary
+                      label="Approve verified credit"
+                      on={() =>
+                        confirmAction(
+                          "Bank credit verified? This activates membership.",
+                          () =>
+                            run(
+                              db.rpc("decide_payment", {
+                                request: p.id,
+                                approve: true,
+                              }),
+                            ),
+                        )
+                      }
+                    />
+                    {field(p.id, "Rejection reason")}
+                    <B
+                      label="Reject"
+                      on={() =>
+                        run(
+                          db.rpc("decide_payment", {
+                            request: p.id,
+                            approve: false,
+                            note: v[p.id] || "",
+                          }),
+                        )
+                      }
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </Card>
+        ))}
+    </>
+  );
+}
+export function Settings({ uid }: { uid: string }) {
+  const { rows, state, run } = useRows("app_settings"),
+    s = rows[0],
+    { v, field } = useFields();
+  const groups = useRows("groups");
+  if (!s) return state;
+  const save = (patch: any) =>
+    run(db.from("app_settings").update(patch).eq("id", s.id));
+  return (
+    <>
+      <Card>
+        <T bold>Payment instructions</T>
+        <T>
+          {s.upi} {s.bank}
+        </T>
+        {field("upi", "UPI ID")}
+        {field("bank", "Bank details")}
+        <B
+          label="Save instructions"
+          on={() => save({ upi: v.upi ?? s.upi, bank: v.bank ?? s.bank })}
+        />
+        {s.qr && <Photo bucket="qr" path={s.qr} />}
+        <B
+          label="Upload UPI QR"
+          on={async () => {
+            const qr = await upload("qr", uid);
+            if (qr) await save({ qr });
+          }}
+        />
+        <B
+          label={
+            s.comments_enabled
+              ? "Disable comments globally"
+              : "Enable comments globally"
+          }
+          on={() => save({ comments_enabled: !s.comments_enabled })}
+        />
+      </Card>
+      <Card>
+        {field("group", "Group name")}
+        <B
+          label="Add group"
+          on={() => run(db.from("groups").insert({ name: v.group }))}
+        />
+      </Card>
+      {groups.rows.map((g) => (
+        <Card key={g.id}>
+          <T bold>{g.name}</T>
+          {field(g.id, "New name")}
+          <Row>
+            {["enabled", "visible"].map((k) => (
+              <B
+                key={k}
+                label={k + " " + (g[k] ? "on" : "off")}
+                on={() =>
+                  run(
+                    db
+                      .from("groups")
+                      .update({ [k]: !g[k] })
+                      .eq("id", g.id),
+                  )
+                }
+              />
+            ))}
+            <B
+              label="Rename"
+              on={() =>
+                run(db.from("groups").update({ name: v[g.id] }).eq("id", g.id))
+              }
+            />
+            <B
+              label="Delete"
+              on={() =>
+                confirmAction("Delete unused group?", () =>
+                  run(db.from("groups").delete().eq("id", g.id)),
+                )
+              }
+            />
+          </Row>
+        </Card>
+      ))}
+    </>
+  );
+}

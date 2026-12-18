@@ -1,0 +1,279 @@
+import { register } from "../services/push";
+import { result } from "../services/db";
+import { useState } from "react";
+import { B, T, Card, Row, Photo, usePalette } from "../components/ui";
+import { db, upload } from "../services/db";
+import { useFields, useRows, cash, confirmAction } from "../hooks/data";
+export function Groups({ open }: { open: (id: string) => void }) {
+  const { rows, state } = useRows("list_groups");
+  const [members, show] = useState<string[]>([]);
+  return (
+    <>
+      {members.length > 0 && (
+        <Card>
+          <T bold>Group members</T>
+          <T>{members.join(", ")}</T>
+          <B label="Close" on={() => show([])} />
+        </Card>
+      )}
+      {state}
+      {rows.map((g) => (
+        <Card key={g.id}>
+          <T bold size={19}>
+            {g.name}
+          </T>
+          {g.member ? (
+            <>
+              <B
+                label="Members"
+                on={async () =>
+                  show(
+                    (await result(db.rpc("member_list", { g: g.id }))).map(
+                      (m: any) => m.name,
+                    ),
+                  )
+                }
+              />
+              <B primary label="Enter group" on={() => open(g.id)} />
+            </>
+          ) : (
+            <T>Requires an eligible membership</T>
+          )}
+        </Card>
+      ))}
+    </>
+  );
+}
+export function Profile({ uid }: { uid: string }) {
+  const { rows, state, run } = useRows("profiles"),
+    user = rows[0],
+    { v, field } = useFields(),
+    terms = useRows("subscriptions", "*,plan_options(plans(name))"),
+    groups = useRows("list_groups");
+  if (!user) return state;
+  const save = (values: any) =>
+    run(db.from("profiles").update(values).eq("id", uid));
+  return (
+    <Card>
+      {user.avatar && <Photo bucket="avatars" path={user.avatar} />}
+      <T size={20} bold>
+        {user.name}
+      </T>
+      <T>
+        {user.phone} {user.email}
+      </T>
+      <T>
+        Groups ·{" "}
+        {groups.rows
+          .filter((g) => g.member)
+          .map((g) => g.name)
+          .join(", ")}
+      </T>
+      {terms.rows
+        .filter((t) => !t.ended)
+        .map((t) => (
+          <T key={t.id}>
+            {t.plan_options?.plans?.name} ·{" "}
+            {new Date(t.starts).toLocaleDateString()} –{" "}
+            {t.expires ? new Date(t.expires).toLocaleDateString() : "Lifetime"}
+          </T>
+        ))}
+      {field("name", "Display name")}
+      <B label="Save name" on={() => save({ name: v.name })} />
+      <B
+        label="Change avatar"
+        on={async () => {
+          const avatar = await upload("avatars", uid);
+          if (avatar) await save({ avatar });
+        }}
+      />
+      <B
+        label="Register this phone for alerts"
+        on={async () => {
+          await register(true);
+          await save({ alerts: true });
+        }}
+      />
+      <B
+        label={"Alerts " + (user.alerts ? "on" : "off")}
+        on={async () => {
+          await register(!user.alerts);
+          await save({ alerts: !user.alerts });
+        }}
+      />
+    </Card>
+  );
+}
+export function Admin({ dashboard = false }: { dashboard?: boolean }) {
+  const { rows, state, run } = useRows("admin_directory"),
+    groupList = useRows("groups"),
+    options = useRows("plan_options", "*,plans(name)"),
+    payments = useRows("payment_requests"),
+    signals = useRows("signals");
+  const { v, field } = useFields(),
+    [selected, pick] = useState(""),
+    c = usePalette();
+  const [group, filter] = useState(""),
+    [status, choose] = useState("All");
+  const summary = useRows("dashboard");
+  const metrics: Record<string, number> = summary.rows[0]?.metrics || {};
+  if (dashboard)
+    return (
+      summary.state || (
+        <Row>
+          {Object.entries(metrics).map(([k, n]) => (
+            <Card key={k}>
+              <T size={13}>{k}</T>
+              <T bold size={21} color={c.green}>
+                {["Month", "Today"].includes(k) ? cash(n) : n}
+              </T>
+            </Card>
+          ))}
+        </Row>
+      )
+    );
+  return (
+    <>
+      <Card>
+        {field("phone", "Mobile including country code")}
+        <B
+          label="Create member"
+          on={() =>
+            run(
+              db.functions.invoke("create-member", {
+                body: { phone: v.phone },
+              }),
+            )
+          }
+        />
+      </Card>
+      <Row>
+        {["All", "Active", "Expired", "Disabled"].map((x) => (
+          <B label={x} key={x} primary={status === x} on={() => choose(x)} />
+        ))}
+      </Row>
+      <Row>
+        {groupList.rows.map((g) => (
+          <B
+            key={g.id}
+            primary={g.id === group}
+            label={g.name}
+            on={() => filter(group === g.id ? "" : g.id)}
+          />
+        ))}
+      </Row>
+      {field("search", "Search name, mobile or plan")}
+      {state}
+      {rows.map((p) => {
+        const term = p,
+          tier = p.tier;
+        if (
+          (group && !p.group_ids.includes(group)) ||
+          (status === "Expired" && !p.expired) ||
+          (status === "Active" && (!p.enabled || p.expired)) ||
+          (status === "Disabled" && p.enabled)
+        )
+          return null;
+        if (
+          !(p.name + " " + p.phone + " " + tier)
+            .toLowerCase()
+            .includes(v.search?.toLowerCase() || "")
+        )
+          return null;
+        const plan = (opt: string | null) =>
+          confirmAction("Change membership for " + p.name + "?", () =>
+            run(db.rpc("change_plan", { member: p.id, opt })),
+          );
+        return (
+          <Card key={p.id}>
+            <T bold>
+              {p.name} · {tier}
+            </T>
+            <T>
+              {p.phone} {p.email}
+            </T>
+            <T>
+              {p.enabled ? "Enabled" : "Disabled"}{" "}
+              {term?.expires && new Date(term.expires).toLocaleDateString()}
+            </T>
+            <B label="Manage" on={() => pick(selected === p.id ? "" : p.id)} />
+            {selected === p.id && (
+              <>
+                {field(p.id, "Updated name")}
+                <B
+                  label="Save name"
+                  on={() =>
+                    run(
+                      db.rpc("edit_member", {
+                        member: p.id,
+                        display_name: v[p.id],
+                      }),
+                    )
+                  }
+                />
+                <T>Group access within plan</T>
+                {groupList.rows.map((g) => (
+                  <B
+                    key={g.id}
+                    label={
+                      (p.group_ids.includes(g.id)
+                        ? "Remove · "
+                        : "Restore if eligible · ") + g.name
+                    }
+                    on={() =>
+                      run(
+                        db
+                          .from("group_members")
+                          .upsert(
+                            {
+                              user_id: p.id,
+                              group_id: g.id,
+                              allowed: !p.group_ids.includes(g.id),
+                            },
+                            { onConflict: "user_id,group_id" },
+                          ),
+                      )
+                    }
+                  />
+                ))}
+                <B
+                  label={p.enabled ? "Disable account" : "Enable account"}
+                  on={() =>
+                    run(
+                      db.rpc("enable_account", {
+                        member: p.id,
+                        state: !p.enabled,
+                      }),
+                    )
+                  }
+                />
+                {options.rows
+                  .filter((o) => o.enabled)
+                  .map((o) => (
+                    <B
+                      key={o.id}
+                      label={
+                        "Grant / extend " +
+                        o.plans.name +
+                        " · " +
+                        (o.months ? o.months + " mo" : "Lifetime")
+                      }
+                      on={() => plan(o.id)}
+                    />
+                  ))}
+                <B label="Revoke premium" on={() => plan(null)} />
+                {payments.rows
+                  .filter((r) => r.user_id === p.id)
+                  .map((r) => (
+                    <T key={r.id}>
+                      {r.status} · {cash(r.amount)} · {r.ref}
+                    </T>
+                  ))}
+              </>
+            )}
+          </Card>
+        );
+      })}
+    </>
+  );
+}

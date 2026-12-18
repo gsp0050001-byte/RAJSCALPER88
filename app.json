@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "RAJSCALPER88",
+    "slug": "rajscalper88",
+    "scheme": "rajscalper88",
+    "platforms": [
+      "android"
+    ],
+    "version": "0.1.0",
+    "userInterfaceStyle": "automatic",
+    "android": {
+      "package": "com.rajscalper88.android",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      "expo-image-picker"
+    ]
+  }
+}
