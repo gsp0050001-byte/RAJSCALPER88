@@ -37,13 +37,11 @@ Deno.serve(async (request) => {
   });
   if (created.error)
     return new Response("Registration unavailable", { status: 409 });
-  const audit = await db
-    .from("admin_activity_logs")
-    .insert({
-      actor: user.id,
-      action: "Create member",
-      subject: created.data.user.id,
-    });
+  const audit = await db.from("admin_activity_logs").insert({
+    actor: user.id,
+    action: "Create member",
+    subject: created.data.user.id,
+  });
   if (audit.error)
     return new Response("Created but audit failed", { status: 500 });
   return Response.json({ created: true });

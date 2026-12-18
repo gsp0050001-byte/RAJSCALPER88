@@ -2,14 +2,16 @@ create function publish_post(details jsonb,targets uuid[],chart text,trade boole
 declare pid uuid;
 begin
  if not is_admin() then raise exception 'Forbidden'; end if;
- insert into posts(title,body,everyone) values(details->>'title',coalesce(details->>'body',''),cardinality(targets)=0) returning id into pid;
+ insert into posts(title,body,everyone,comments_enabled,reactions_enabled) values(details->>'title',coalesce(details->>'body',''),cardinality(targets)=0,coalesce((details->>'comments')::boolean,true),coalesce((details->>'reactions')::boolean,true)) returning id into pid;
  insert into post_groups(post_id,group_id) select pid,unnest(targets);
  if chart<>'' then insert into post_images(post_id,path) values(pid,chart); end if;
  if trade then
  insert into signals(post_id,symbol,market,side,entry,entry_high,target1,target2,sl,timeframe)
  values(pid,details->>'symbol',details->>'market',details->>'side',(details->>'entry')::numeric,nullif(details->>'entry_high','')::numeric,(details->>'target1')::numeric,(details->>'target2')::numeric,(details->>'sl')::numeric,details->>'timeframe');
  end if;
- perform alert_members(pid,case when trade then 'New trading signal' else 'New broadcast' end);
+ if coalesce((details->>'notify')::boolean,true) then
+  perform alert_members(pid,case when trade then 'New trading signal' else 'New broadcast' end);
+ end if;
  return pid;
 end $$;
 create function eligible(member uuid,g uuid) returns boolean language sql stable security definer set search_path=public,pg_temp as $$

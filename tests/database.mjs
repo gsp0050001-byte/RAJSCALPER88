@@ -87,12 +87,47 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     assert.equal(await value("select count(*) from storage.objects"), 2);
     assert.equal(await value("select count(*) from notifications"), 4);
     await assert.rejects(run("select claim_jobs()"), /permission denied/);
+    await run("select register_device('ExpoPushToken[test123]')");
+    await run(
+      "insert into comments(post_id,body) select id,'test' from posts limit 1",
+    );
+    await login(admin);
+    await run("update app_settings set comments_enabled=false");
+    await login(user);
+    await assert.rejects(
+      run(
+        "insert into comments(post_id,body) select id,'test' from posts limit 1",
+      ),
+      /row-level security/,
+    );
+    await run(
+      "reset role;update subscriptions set expires=now()+interval '2 days'; select reminders();select reminders()",
+    );
+    assert.equal(
+      await value(
+        "select count(*) from notifications where dedupe is not null",
+      ),
+      1,
+    );
     await run(
       "reset role;update subscriptions set starts=now()-interval '2 days',expires=now()-interval '1 day'",
     );
     await login(user);
     assert.equal(await value("select count(*) from posts"), 0);
     assert.equal(await value("select count(*) from payment_requests"), 2);
+    await run("reset role");
+    assert.equal(
+      await value(
+        "select count(*) from claim_jobs() where body like 'Signal%'",
+      ),
+      0,
+    );
+    await login(admin);
+    await run("select enable_account('" + user + "',false)");
+    await login(user);
+    assert.equal(await value("select count(*) from roles"), 0);
+    assert.equal(await value("select count(*) from storage.objects"), 0);
+    assert.equal(await value("select count(*) from notifications"), 0);
   } finally {
     await db.close();
   }
