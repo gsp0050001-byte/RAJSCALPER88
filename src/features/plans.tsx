@@ -30,7 +30,23 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
           <>
             {field("ref", "Transaction reference")}
             {field("amount", "Paid amount in ₹", true)}
-            {field("date", "Payment date YYYY-MM-DD")}
+            <T>Payment date</T>
+            <Row>
+              {[0, 1, 2].map((offset) => {
+                const day = new Date(
+                  Date.now() - offset * 86400000,
+                ).toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+                return (
+                  <B
+                    key={day}
+                    label={offset === 0 ? "Today" : day}
+                    primary={v.date === day}
+                    on={() => set({ ...v, date: day })}
+                  />
+                );
+              })}
+            </Row>
+            {field("date", "Other date YYYY-MM-DD")}
             <B
               label={proof ? "Replace screenshot" : "Upload screenshot"}
               on={async () => attach((await upload("proofs", uid)) || proof)}
@@ -153,14 +169,12 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
                     label="Add price option"
                     on={() =>
                       run(
-                        db
-                          .from("plan_options")
-                          .insert({
-                            plan_id: p.id,
-                            months: +v[p.id + "m"],
-                            price: Math.round(+v[p.id + "p"] * 100),
-                            discount: Math.round(+(v[p.id + "d"] || 0) * 100),
-                          }),
+                        db.from("plan_options").insert({
+                          plan_id: p.id,
+                          months: +v[p.id + "m"],
+                          price: Math.round(+v[p.id + "p"] * 100),
+                          discount: Math.round(+(v[p.id + "d"] || 0) * 100),
+                        }),
                       )
                     }
                   />
@@ -209,7 +223,7 @@ export function Payments({
   uid: string;
   admin?: boolean;
 }) {
-  const { rows, state, run } = useRows(
+  const { rows, state, run, more } = useRows(
     "payment_requests",
     "*,profiles!payment_requests_user_id_fkey(name,phone),plan_options(months,plans(name))",
   );
@@ -280,6 +294,7 @@ export function Payments({
             )}
           </Card>
         ))}
+      {more}
     </>
   );
 }

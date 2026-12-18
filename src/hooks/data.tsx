@@ -1,24 +1,37 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { db, result } from "../services/db";
 import { Field, B, T } from "../components/ui";
 export function useRows(table: string, select = "*") {
   const cache = useQueryClient();
-  const q = useQuery({
+  const paged = ["posts", "admin_directory", "payment_requests"].includes(
+    table,
+  );
+  const q = useInfiniteQuery({
     queryKey: [table, select],
-    queryFn: async () =>
-      result(
-        ["list_groups", "dashboard", "admin_directory"].includes(table)
-          ? db.rpc(table)
-          : db
-              .from(table)
-              .select(select)
-              .order("created_at", { ascending: false })
-              .limit(500),
-      ),
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) => {
+      const rpc = ["list_groups", "dashboard", "admin_directory"].includes(
+        table,
+      );
+      let request = rpc ? db.rpc(table) : db.from(table).select(select);
+      if (table === "posts")
+        request = request
+          .eq("deleted", false)
+          .order("pinned", { ascending: false });
+      if (!rpc)
+        request = request.order("created_at", { ascending: false }).order("id");
+      if (paged) request = request.range(pageParam, pageParam + 49);
+      return (await result(request)) as any[];
+    },
+    getNextPageParam: (last, pages) =>
+      paged && last.length === 50 ? pages.length * 50 : undefined,
     refetchInterval: 20000,
   });
-  const rows: any[] = q.error ? [] : q.data || [];
+  const rows: any[] = q.error ? [] : q.data?.pages.flat() || [];
+  const more = q.hasNextPage ? (
+    <B label="Load more" on={() => q.fetchNextPage()} />
+  ) : null;
   const run = async (p: PromiseLike<any>) => {
     const data = await result(p);
     await cache.invalidateQueries();
@@ -31,7 +44,7 @@ export function useRows(table: string, select = "*") {
   ) : !rows.length ? (
     <T>No records yet</T>
   ) : null;
-  return { rows, run, state };
+  return { rows, run, state, more };
 }
 export function useFields() {
   const [v, set] = useState<Record<string, string>>({});

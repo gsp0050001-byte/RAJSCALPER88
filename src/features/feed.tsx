@@ -27,6 +27,7 @@ export function Feed({
   const c = usePalette(),
     [status, pick] = useState("");
   const groups = useRows("list_groups");
+  const settings = useRows("app_settings");
   const q = useRows(
     "posts",
     "*,post_groups(group_id),post_images(path),signals(*),reactions(id,emoji,user_id),comments(*)",
@@ -77,8 +78,19 @@ export function Feed({
       )}
       {q.state || (!items.length && <T color={c.muted}>No matching posts</T>)}
       {items.map((p) => (
-        <Post key={p.id} p={p} admin={admin} uid={uid} run={q.run} />
+        <Post
+          key={p.id}
+          p={{
+            ...p,
+            comments_enabled:
+              p.comments_enabled && settings.rows[0]?.comments_enabled,
+          }}
+          admin={admin}
+          uid={uid}
+          run={q.run}
+        />
       ))}
+      {q.more}
     </>
   );
 }
@@ -288,6 +300,9 @@ export function Composer({ uid }: { uid: string }) {
     [image, attach] = useState(""),
     [sell, side] = useState(false);
   const { rows, run } = useRows("groups");
+  const [comments, allowComments] = useState(true),
+    [reactions, allowReactions] = useState(true),
+    [notify, allowPush] = useState(true);
   return (
     <Card>
       <Row>
@@ -342,9 +357,26 @@ export function Composer({ uid }: { uid: string }) {
             />
           ))}
       </Row>
+      <Row>
+        <B
+          primary={comments}
+          label={"Comments " + (comments ? "on" : "off")}
+          on={() => allowComments(!comments)}
+        />
+        <B
+          primary={reactions}
+          label={"Reactions " + (reactions ? "on" : "off")}
+          on={() => allowReactions(!reactions)}
+        />
+        <B
+          primary={notify}
+          label={"Notify " + (notify ? "on" : "off")}
+          on={() => allowPush(!notify)}
+        />
+      </Row>
       <B
         primary
-        label="Publish and notify"
+        label={notify ? "Publish and notify" : "Publish quietly"}
         on={() =>
           confirmAction(
             "Publish to " +
@@ -353,7 +385,13 @@ export function Composer({ uid }: { uid: string }) {
             async () => {
               await run(
                 db.rpc("publish_post", {
-                  details: { ...v, side: sell ? "SELL" : "BUY" },
+                  details: {
+                    ...v,
+                    comments,
+                    reactions,
+                    notify,
+                    side: sell ? "SELL" : "BUY",
+                  },
                   targets: ids,
                   chart: image,
                   trade: signal,

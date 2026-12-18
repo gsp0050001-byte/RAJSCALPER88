@@ -105,7 +105,7 @@ export function Profile({ uid }: { uid: string }) {
   );
 }
 export function Admin({ dashboard = false }: { dashboard?: boolean }) {
-  const { rows, state, run } = useRows("admin_directory"),
+  const { rows, state, run, more } = useRows("admin_directory"),
     groupList = useRows("groups"),
     options = useRows("plan_options", "*,plans(name)"),
     payments = useRows("payment_requests"),
@@ -222,16 +222,14 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
                     }
                     on={() =>
                       run(
-                        db
-                          .from("group_members")
-                          .upsert(
-                            {
-                              user_id: p.id,
-                              group_id: g.id,
-                              allowed: !p.group_ids.includes(g.id),
-                            },
-                            { onConflict: "user_id,group_id" },
-                          ),
+                        db.from("group_members").upsert(
+                          {
+                            user_id: p.id,
+                            group_id: g.id,
+                            allowed: !p.group_ids.includes(g.id),
+                          },
+                          { onConflict: "user_id,group_id" },
+                        ),
                       )
                     }
                   />
@@ -274,6 +272,7 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
           </Card>
         );
       })}
+      {more}
     </>
   );
 }

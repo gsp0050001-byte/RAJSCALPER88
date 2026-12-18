@@ -188,13 +188,31 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
   const [page, go] = useState(tabs[0]),
     [group, filter] = useState("");
   const refresh = () => cache.invalidateQueries();
+  const [category, chooseCategory] = useState("All");
+  const categoryFor = (x: any) =>
+    x.message.includes("Target")
+      ? "Targets"
+      : x.message.includes("Signal") || x.message.includes("signal")
+        ? "Signals"
+        : x.post_id
+          ? "Broadcasts"
+          : "Billing";
+  const [target, showTarget] = useState<any>(null);
   useEffect(() => {
     const channel = db
       .channel("updates")
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "notifications" },
-        () => {
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: "user_id=eq." + uid,
+        },
+        (event) => {
+          const row = event.new as any;
+          if (event.eventType === "INSERT" && row.message?.includes("Target"))
+            showTarget(row);
           refresh();
         },
       )
@@ -254,6 +272,9 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         <T size={22} bold>
           {page}
         </T>
+        {target && (
+          <TargetNotice event={target} close={() => showTarget(null)} />
+        )}
         {page === "Notifications" && (
           <>
             <B
@@ -268,12 +289,31 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
                 await refresh();
               }}
             />
-            {inbox.data?.map((x: any) => (
-              <Card key={x.id}>
-                <T color={x.seen ? c.muted : c.green}>{x.message}</T>
-                <T size={12}>{new Date(x.created_at).toLocaleString()}</T>
-              </Card>
-            ))}
+            <Row>
+              {["All", "Signals", "Targets", "Broadcasts", "Billing"].map(
+                (k) => (
+                  <B
+                    key={k}
+                    label={k}
+                    primary={category === k}
+                    on={() => chooseCategory(k)}
+                  />
+                ),
+              )}
+            </Row>
+            {inbox.data
+              ?.filter(
+                (x: any) => category === "All" || categoryFor(x) === category,
+              )
+              .map((x: any) => (
+                <Card key={x.id}>
+                  <T color={x.seen ? c.muted : c.green}>{x.message}</T>
+                  {x.post_id && (
+                    <B label="View update" on={() => showTarget(x)} />
+                  )}
+                  <T size={12}>{new Date(x.created_at).toLocaleString()}</T>
+                </Card>
+              ))}
           </>
         )}
         {["Feed", "Signals", "Broadcast"].includes(page) && (
@@ -360,3 +400,67 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
     </>
   );
 }
+
+function TargetNotice({ event, close }: { event: any; close: () => void }) {
+  const c = usePalette();
+  const q = useQuery({
+    queryKey: ["update", event.id],
+    queryFn: () =>
+      result(
+        db
+          .from("posts")
+          .select("title,body,signals(*),post_images(path)")
+          .eq("id", event.post_id)
+          .eq("deleted", false)
+          .single(),
+      ),
+  });
+  const s = q.data?.signals;
+  const Modal = require("react-native").Modal;
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={close}>
+      <ScrollView
+        style={{ backgroundColor: "#000b" }}
+        contentContainerStyle={{
+          padding: 18,
+          flexGrow: 1,
+          justifyContent: "center",
+        }}
+      >
+        <Card>
+          <T size={21} bold color={c.green}>
+            {event.message}
+          </T>
+          {q.error ? (
+            <T>This post is no longer available.</T>
+          ) : (
+            q.data && (
+              <>
+                <T bold>{q.data.title}</T>
+                <T>{q.data.body}</T>
+                {s && (
+                  <>
+                    <T>
+                      {s.symbol} · {s.status}
+                    </T>
+                    <T>
+                      Entry {s.entry} · Stop {s.sl}
+                    </T>
+                    <T>
+                      Target 1 {s.target1} · Target 2 {s.target2}
+                    </T>
+                  </>
+                )}
+                {q.data.post_images?.[0] && (
+                  <Photo bucket="charts" path={q.data.post_images[0].path} />
+                )}
+              </>
+            )
+          )}
+          <B label="Close" primary on={close} />
+        </Card>
+      </ScrollView>
+    </Modal>
+  );
+}
+import { Photo } from "../components/ui";
