@@ -5,7 +5,9 @@ import * as Picker from "expo-image-picker";
 import { AppState } from "react-native";
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const key = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-export const configured = !!url && !!key;
+export const configured = Boolean(
+  url?.startsWith("https://") && key?.startsWith("sb_publishable_"),
+);
 export const db = createClient(
   url || "https://placeholder.supabase.co",
   key || "unset",
