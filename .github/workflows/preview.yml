@@ -1,0 +1,38 @@
+name: Offline Android preview
+on:
+  push:
+    branches: [codex/rajscalper88-android]
+    paths:
+      - '.github/workflows/preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_ENV: production
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci --include=dev
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew assembleRelease bundleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-preview-arm64-development-signature
+          retention-days: 7
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
