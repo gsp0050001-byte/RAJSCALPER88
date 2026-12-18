@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import {
   ScrollView,
   Keyboard,
-  KeyboardAvoidingView,
+  TouchableOpacity,
   View,
   Text,
   Pressable,
@@ -11,7 +11,7 @@ import {
   Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { B, Card, T, Row, usePalette, usePrefs } from "../components/ui";
+import { B, Card, T, usePalette, usePrefs } from "../components/ui";
 import { db, configured } from "../services/db";
 import { Brand } from "../components/trading";
 
@@ -67,11 +67,26 @@ export function Login() {
     });
     return () => h.remove();
   });
+  const [busy, setBusy] = useState(false);
+  const [keyboardTop, setKeyboardTop] = useState<number>();
+  const [top, setTop] = useState(0);
+  const typing = keyboardTop !== undefined;
+  const frame = useRef<View>(null);
+  const scroll = useRef<ScrollView>(null);
+  const revealSubmit = () => {
+    if (passwordInput.current?.isFocused()) scroll.current?.scrollToEnd({animated: false});
+  };
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", e => setKeyboardTop(e.endCoordinates.screenY));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardTop(undefined));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const submitting = useRef(false);
   const passwordInput = useRef<TextInput>(null);
   async function submit() {
     if (submitting.current) return;
     submitting.current = true;
+    setBusy(true);
     Keyboard.dismiss();
     warn("");
     try {
@@ -80,6 +95,7 @@ export function Login() {
       warn("Unable to connect. Check your connection and try again.");
     } finally {
       submitting.current = false;
+      setBusy(false);
     }
   }
   async function request() {
@@ -122,9 +138,10 @@ export function Login() {
           color: c.text,
           flex: 1,
           fontSize: 17,
-          minHeight: 55,
+          minHeight: 48,
         }}
         ref={label === "Password" ? passwordInput : undefined}
+        onFocus={label === "Password" ? () => requestAnimationFrame(revealSubmit) : undefined}
         returnKeyType={label === "Password" ? "go" : label === "Email" ? "next" : "done"}
         onSubmitEditing={() => {
           if (label === "Password") void submit();
@@ -163,18 +180,26 @@ export function Login() {
   );
   const message = error ? <T color={c.red}>{error}</T> : null;
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+    <View
+      ref={frame}
+      collapsable={false}
+      style={{flex: 1}}
+      onLayout={() => frame.current?.measureInWindow((_x, y) => setTop(y))}
+    >
     <ScrollView
-      style={{ flex: 1 }}
+      ref={scroll}
+      onLayout={revealSubmit}
+      onContentSizeChange={revealSubmit}
+      style={{ flex: 1, maxHeight: keyboardTop === undefined ? undefined : Math.max(1, keyboardTop - top - 12) }}
       key={page + step}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         padding: 18,
-        gap: 17,
+        gap: 12,
         width: "100%",
         maxWidth: 540,
         alignSelf: "center",
-        paddingBottom: 44,
+        paddingBottom: 16,
       }}
     >
       <View
@@ -241,42 +266,12 @@ export function Login() {
         </>
       ) : (
         <>
-          <View
-            style={{
-              alignItems: "center",
-              gap: 6,
-              paddingTop: 10,
-              paddingBottom: 6,
-            }}
-          >
-            <View
-              style={{
-                width: 68,
-                height: 68,
-                borderRadius: 23,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: c.green + "15",
-              }}
-            >
-              <Ionicons name="pulse" color={c.green} size={45} />
+          {!typing && (
+            <View style={{gap: 4}}>
+              <T bold size={24}>{reg ? "Create your account" : "Welcome back"}</T>
+              <T size={14} color={c.muted}>Use your email and password</T>
             </View>
-            <Text
-              style={{
-                color: c.text,
-                fontWeight: "800",
-                fontSize: 26,
-                letterSpacing: -1,
-              }}
-            >
-              {reg ? "Create your account" : "Welcome to rajscalper88"}
-            </Text>
-            <T color={c.muted} size={14}>
-              {reg
-                ? "Join your trading community"
-                : "See the setup. Know the levels."}
-            </T>
-          </View>
+          )}
           <Card>
             <View
               style={{
@@ -287,10 +282,13 @@ export function Login() {
                 marginBottom: 4,
               }}
             >
-              {["Login", "Register"].map((x, i) => (
+              {["Log in", "Sign up"].map((x, i) => (
                 <Pressable
                   key={x}
-                  onPress={() => navigate(i ? "register" : "login")}
+                  accessibilityRole="tab"
+                  accessibilityState={{selected: reg === !!i}}
+                  disabled={busy}
+                  onPress={() => { Keyboard.dismiss(); if (reg !== !!i) navigate(i ? "register" : "login"); }}
                   style={{
                     flex: 1,
                     minHeight: 44,
@@ -322,40 +320,42 @@ export function Login() {
             {input("Email", email, setEmail, 254)}
             <T bold size={13}>Password</T>
             {input("Password", password, setPassword, 128)}
-
-            <T size={13} color={c.muted}>
-              {reg ? "Use at least 8 characters. Confirm your email before signing in." : "Use the email you registered with."}
-            </T>
+            <TouchableOpacity
+              testID={reg ? "submit-signup" : "submit-login"}
+              accessibilityRole="button"
+              accessibilityLabel={reg ? "Sign up" : "Log in"}
+              onPress={submit}
+              disabled={busy}
+              activeOpacity={0.78}
+              style={{
+                width: "100%", flexShrink: 0, minHeight: 52,
+                paddingVertical: 12, borderRadius: 12,
+                backgroundColor: c.green, alignItems: "center",
+                justifyContent: "center", opacity: busy ? 0.7 : 1,
+              }}
+            >
+              <Text style={{fontSize: 17, fontWeight: "700", color: c.ink}}>
+                {busy ? "Please wait…" : reg ? "Sign up" : "Log in"}
+              </Text>
+            </TouchableOpacity>
+            {notice ? <T color={c.green}>{notice}</T> : null}
+            {message}
+            {reg && !typing && <T size={13} color={c.muted}>Use at least 8 characters. Confirm your email before logging in.</T>}
           </Card>
-          <B
-            label="Start guided setup  →"
-            on={() => {
-              jump(0);
-              navigate("wizard");
-            }}
-          />
-          <Pressable
-            onPress={() =>
-              Alert.alert(
-                "Help & privacy",
-                "Confirm your email before signing in. Check your spam folder for the confirmation link.",
-              )
-            }
-          >
-            <T color={c.muted}>Help & privacy</T>
-          </Pressable>
+          {!typing && (
+            <View style={{gap: 12, alignItems: "center"}}>
+              <Pressable hitSlop={6} onPress={() => navigate(reg ? "login" : "register")}>
+                <T bold color={c.green}>{reg ? "Already registered? Log in" : "New here? Sign up"}</T>
+              </Pressable>
+              <B label="Start guided setup" on={() => {jump(0); navigate("wizard");}} />
+              <Pressable onPress={() => Alert.alert("Login help", "Confirm your email before signing in. Check your spam folder for the confirmation link.")}>
+                <T color={c.muted} size={13}>Login help · v0.4.2</T>
+              </Pressable>
+            </View>
+          )}
         </>
       )}
     </ScrollView>
-    {page !== "wizard" && (
-      <View style={{borderTopWidth: 1, borderColor: c.line, backgroundColor: c.card}}>
-        <View style={{width: "100%", maxWidth: 540, alignSelf: "center", paddingHorizontal: 18, paddingVertical: 12, gap: 8}}>
-          {notice ? <T color={c.green}>{notice}</T> : null}
-          {message}
-          <B primary label={reg ? "Create account" : "Log in to dashboard"} on={submit} />
-        </View>
-      </View>
-    )}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
