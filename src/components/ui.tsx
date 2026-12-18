@@ -8,8 +8,9 @@ import {
   Image,
   Modal,
   ScrollView,
-  Alert,
+  Switch,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useState, ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import * as Secure from "expo-secure-store";
@@ -32,24 +33,30 @@ export function usePalette() {
         card: "#101c28",
         text: "#f2f7fa",
         muted: "#afbecb",
-        line: "#344251",
+        line: "#46596d",
         green: "#4be7b2",
         gold: "#ffcd61",
         red: "#ff9199",
         ink: "#062218",
         dark: true,
+        shadow: "#000000",
+        overlay: "#030912cc",
+        outline: "#788fa6",
       }
     : {
         bg: "#f5f8fa",
         card: "#fff",
         text: "#0e2336",
         muted: "#506171",
-        line: "#dce5ea",
-        green: "#00835f",
+        line: "#c1cfd9",
+        green: "#006e50",
         gold: "#895600",
-        red: "#ae2035",
+        red: "#a21e31",
         ink: "#fff",
         dark: false,
+        shadow: "#344b60",
+        overlay: "#10213199",
+        outline: "#6b7f90",
       };
 }
 export function T({
@@ -68,6 +75,7 @@ export function T({
     <Text
       style={{
         color: color || c.text,
+        flexShrink: 1,
         fontSize: size,
         fontWeight: bold ? "700" : "400",
         letterSpacing: size >= 20 ? -0.65 : 0,
@@ -90,7 +98,7 @@ export function Card({ children }: { children: ReactNode }) {
         borderWidth: 1,
         borderColor: c.line,
         elevation: c.dark ? 0 : 2,
-        shadowColor: "#8298a8",
+        shadowColor: c.shadow,
       }}
     >
       {children}
@@ -124,25 +132,27 @@ export function B({
     [busy, set] = useState(false);
   return (
     <Pressable
+      key={String(c.dark) + String(primary)}
       accessibilityRole="button"
       disabled={busy}
-      style={({ pressed }) => ({
-        opacity: busy || pressed ? 0.6 : 1,
+      style={{
+        maxWidth: "100%",
+        opacity: busy ? 0.7 : 1,
         borderRadius: 12,
-        borderColor: primary ? c.green : c.line,
+        borderColor: primary ? c.green : c.outline,
         borderWidth: 1,
         paddingHorizontal: 13,
-        minHeight: primary ? 46 : 41,
+        minHeight: primary ? 48 : 44,
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: primary ? c.green : c.card,
-      })}
+      }}
       onPress={async () => {
         set(true);
         try {
           await on();
         } catch (e: any) {
-          Alert.alert("Could not complete", e.message);
+          void dialog("Could not complete", e?.message || "Try again.");
         } finally {
           set(false);
         }
@@ -160,12 +170,14 @@ export function Field({
   on,
   number = false,
   secret = false,
+  multiline = false,
 }: {
   label: string;
   value: string;
   on: (v: string) => void;
   number?: boolean;
   secret?: boolean;
+  multiline?: boolean;
 }) {
   const c = usePalette();
   return (
@@ -173,17 +185,22 @@ export function Field({
       accessibilityLabel={label}
       placeholder={label}
       placeholderTextColor={c.muted}
+      multiline={multiline}
+      textAlignVertical={multiline ? "top" : "center"}
+      selectionColor={c.green}
+      keyboardAppearance={c.dark ? "dark" : "light"}
       secureTextEntry={secret}
       keyboardType={number ? "decimal-pad" : "default"}
       autoCapitalize="none"
       style={{
         borderWidth: 1,
-        borderColor: c.line,
+        borderColor: c.outline,
         borderRadius: 10,
         color: c.text,
         padding: 13,
         fontSize: 16,
-        minHeight: 50,
+        backgroundColor: c.bg,
+        minHeight: multiline ? 106 : 50,
       }}
       value={value || ""}
       onChangeText={on}
@@ -191,6 +208,7 @@ export function Field({
   );
 }
 export function Photo({ bucket, path }: { bucket: string; path: string }) {
+  const c = usePalette();
   const [zoom, set] = useState(false);
   const q = useQuery({
     queryKey: ["photo", bucket, path],
@@ -210,7 +228,7 @@ export function Photo({ bucket, path }: { bucket: string; path: string }) {
     <>
       <Pressable onPress={() => set(true)}>{image}</Pressable>
       <Modal visible={zoom} onRequestClose={() => set(false)}>
-        <ScrollView style={{ backgroundColor: "#111" }}>
+        <ScrollView style={{ backgroundColor: c.bg, paddingTop: 32 }}>
           <B label="Close" on={() => set(false)} />
           <ScrollView horizontal>
             <Image
@@ -222,5 +240,135 @@ export function Photo({ bucket, path }: { bucket: string; path: string }) {
         </ScrollView>
       </Modal>
     </>
+  );
+}
+
+type Prompt = {
+  title: string;
+  message: string;
+  confirm: boolean;
+  finish: (ok: boolean) => void;
+};
+const prompts = create<{ current?: Prompt }>(() => ({}));
+export function dialog(title: string, message: string, confirm = false) {
+  return new Promise<boolean>((finish) => {
+    prompts.getState().current?.finish(false);
+    prompts.setState({ current: { title, message, confirm, finish } });
+  });
+}
+export function DialogHost() {
+  const c = usePalette(),
+    q = prompts((s) => s.current);
+  if (!q) return null;
+  const end = (ok: boolean) => {
+    prompts.setState({ current: undefined });
+    q.finish(ok);
+  };
+  return (
+    <Modal transparent animationType="fade" onRequestClose={() => end(false)}>
+      <ScrollView
+        style={{ backgroundColor: c.overlay }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
+        <Card>
+          <T bold size={20}>
+            {q.title}
+          </T>
+          <T>{q.message}</T>
+          <B
+            label={q.confirm ? "Confirm" : "OK"}
+            primary
+            on={() => end(true)}
+          />
+          {q.confirm && <B label="Cancel" on={() => end(false)} />}
+        </Card>
+      </ScrollView>
+    </Modal>
+  );
+}
+export function Section({
+  icon,
+  title,
+  description,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  description: string;
+}) {
+  const c = usePalette();
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        marginBottom: 4,
+      }}
+    >
+      <View
+        style={{
+          backgroundColor: c.green + "18",
+          padding: 10,
+          borderRadius: 13,
+        }}
+      >
+        <Ionicons name={icon} color={c.green} size={22} />
+      </View>
+      <View style={{ flex: 1, gap: 3 }}>
+        <T bold size={17}>
+          {title}
+        </T>
+        <T color={c.muted} size={13}>
+          {description}
+        </T>
+      </View>
+    </View>
+  );
+}
+export function Toggle({
+  label,
+  value,
+  on,
+}: {
+  label: string;
+  value: boolean;
+  on: () => unknown;
+}) {
+  const c = usePalette(),
+    [busy, set] = useState(false);
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        minHeight: 46,
+        borderTopWidth: 1,
+        borderColor: c.line,
+      }}
+    >
+      <T>{label}</T>
+      <Switch
+        accessibilityLabel={label}
+        disabled={busy}
+        value={value}
+        trackColor={{ true: c.green, false: c.outline }}
+        thumbColor={value ? c.ink : c.card}
+        onValueChange={async () => {
+          set(true);
+          try {
+            await on();
+          } catch (e: any) {
+            void dialog("Could not save", e.message);
+          } finally {
+            set(false);
+          }
+        }}
+      />
+    </View>
   );
 }

@@ -1,6 +1,7 @@
 import { Brand, Navigation } from "../components/trading";
 import { Login } from "../features/access";
 import { register, observeNotifications } from "../services/push";
+import { useScreenBack } from "../hooks/navigation";
 import { useState, useEffect } from "react";
 import {
   ScrollView,
@@ -8,13 +9,22 @@ import {
   Pressable,
   RefreshControl,
   AppState,
+  Keyboard,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { configured, db, result } from "../services/db";
-import { T, B, Row, Card, Field, usePalette, usePrefs } from "../components/ui";
+import {
+  T,
+  B,
+  Row,
+  Card,
+  Section,
+  usePalette,
+  usePrefs,
+} from "../components/ui";
 import { Feed, Composer } from "../features/feed";
 import { Plans, Payments, Settings } from "../features/plans";
 import { Admin, Groups, Profile } from "../features/members";
@@ -77,7 +87,7 @@ export default function Root() {
           <T bold>Server configuration required</T>
           <T>Contact the administrator for a configured build.</T>
         </Card>
-      ) : !active && uid ? null : uid === undefined ? (
+      ) : uid === undefined ? (
         <T>Restoring session…</T>
       ) : !uid ? (
         <Login />
@@ -88,7 +98,12 @@ export default function Root() {
           <B label="Sign out" on={logout} />
         </Card>
       ) : q.data ? (
-        <Home key={uid + q.data} uid={uid} admin={q.data === "ADMIN"} />
+        <View
+          style={{ flex: 1, opacity: active ? 1 : 0 }}
+          pointerEvents={active ? "auto" : "none"}
+        >
+          <Home key={uid + q.data} uid={uid} admin={q.data === "ADMIN"} />
+        </View>
       ) : (
         <T>Checking membership…</T>
       )}
@@ -101,11 +116,31 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
   const tabs = admin
     ? ["Dashboard", "Broadcast", "Users", "Plans Setup", "Settings"]
     : ["Feed", "Groups", "Plans", "Signals", "Profile"];
-  const icons = admin
-    ? ["stats-chart", "megaphone", "people", "card", "settings"]
-    : ["newspaper", "people", "clipboard", "pulse", "person"];
-  const [page, go] = useState(tabs[0]),
-    [group, filter] = useState("");
+  const root = tabs[0];
+  const [history, setHistory] = useState([{ page: root, group: "" }]);
+  const { page, group } = history[history.length - 1];
+  const go = (next: string, id = "") =>
+    setHistory((old) => {
+      if (next === root && !id) return [{ page: root, group: "" }];
+      const found = old.findIndex((r) => r.page === next && r.group === id);
+      return found >= 0
+        ? old.slice(0, found + 1)
+        : [...old, { page: next, group: id }];
+    });
+  const back = useScreenBack(history.length === 1, page + group, () =>
+    setHistory((old) => (old.length > 1 ? old.slice(0, -1) : old)),
+  );
+  const [height, resize] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", (e) =>
+      resize(e.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener("keyboardDidHide", () => resize(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const refresh = () => cache.invalidateQueries();
   const [category, chooseCategory] = useState("All");
   const categoryFor = (x: any) =>
@@ -159,17 +194,46 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
   });
   const prefs = (
     <>
-      <Appearance />
-      <B label="Sign out" on={logout} />
+      <Card>
+        <Section
+          icon="contrast-outline"
+          title="Appearance"
+          description="Match your device or choose a theme for this app."
+        />
+        <Appearance />
+      </Card>
     </>
   );
   return (
     <>
-      <View className="flex-row items-center justify-between px-4 py-3">
-        <Row>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          backgroundColor: c.card,
+          borderBottomWidth: 1,
+          borderColor: c.line,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            gap: 8,
+            alignItems: "center",
+            flex: 1,
+          }}
+        >
+          {history.length > 1 && (
+            <Pressable accessibilityLabel="Back" hitSlop={10} onPress={back}>
+              <Ionicons name="arrow-back" size={23} color={c.text} />
+            </Pressable>
+          )}
           <Brand />
-          {admin && <T color={c.gold}>Admin</T>}
-        </Row>
+          {admin && !history.slice(1).length && <T color={c.gold}>Admin</T>}
+        </View>
         <Pressable
           accessibilityLabel="Notifications"
           onPress={() => go("Notifications")}
@@ -183,9 +247,14 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         </Pressable>
       </View>
       <ScrollView
-        key={page + group}
+        style={{ flex: 1 }}
+        key={page}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: 15, gap: 14, paddingBottom: 32 }}
+        contentContainerStyle={{
+          padding: 15,
+          gap: 14,
+          paddingBottom: 32 + height,
+        }}
         refreshControl={
           <RefreshControl refreshing={false} onRefresh={refresh} />
         }
@@ -222,6 +291,15 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
                 ),
               )}
             </Row>
+            {inbox.isLoading ? (
+              <T>Loading notifications…</T>
+            ) : inbox.error ? (
+              <B label="Retry notifications" on={() => inbox.refetch()} />
+            ) : !inbox.data?.some(
+                (x: any) => category === "All" || categoryFor(x) === category,
+              ) ? (
+              <T color={c.muted}>No notifications here yet.</T>
+            ) : null}
             {inbox.data
               ?.filter(
                 (x: any) => category === "All" || categoryFor(x) === category,
@@ -239,21 +317,42 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         )}
         {["Feed", "Signals", "Broadcast"].includes(page) && (
           <>
-            {admin && <Composer uid={uid} />}
+            {admin && (
+              <Row>
+                <B
+                  label="New broadcast"
+                  primary
+                  on={() => go("New broadcast")}
+                />
+                <B label="Share signal" on={() => go("Share signal")} />
+              </Row>
+            )}
             <Feed
               uid={uid}
               admin={admin}
               signal={page === "Signals"}
               group={group}
-              filter={filter}
+              filter={(id) => go(page, id)}
             />
           </>
+        )}
+        {admin && (page === "New broadcast" || page === "Share signal") && (
+          <Composer
+            uid={uid}
+            initialSignal={page === "Share signal"}
+            close={back}
+            done={() =>
+              setHistory([
+                { page: root, group: "" },
+                { page: "Broadcast", group: "" },
+              ])
+            }
+          />
         )}
         {page === "Groups" && (
           <Groups
             open={(id) => {
-              filter(id);
-              go("Feed");
+              go("Feed", id);
             }}
           />
         )}
@@ -262,8 +361,8 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
             <Admin dashboard />
             <B
               primary
-              label="＋ New broadcast or signal"
-              on={() => go("Broadcast")}
+              label="＋ New broadcast"
+              on={() => go("New broadcast")}
             />
             <Payments admin uid={uid} />
           </>
@@ -275,23 +374,27 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
             <Profile uid={uid} />
             {prefs}
             <Payments uid={uid} />
+            <B label="Sign out" on={logout} />
           </>
         )}
         {page === "Settings" && (
           <>
             {prefs}
             <Settings uid={uid} />
+            <Card>
+              <Section
+                icon="person-circle-outline"
+                title="Account"
+                description="End your session on this device."
+              />
+              <B label="Sign out" on={logout} />
+            </Card>
           </>
         )}
       </ScrollView>
-      <Navigation
-        admin={admin}
-        page={page}
-        on={(s) => {
-          filter("");
-          go(s);
-        }}
-      />
+      {!height && page !== "New broadcast" && page !== "Share signal" && (
+        <Navigation admin={admin} page={page} on={(s) => go(s)} />
+      )}
     </>
   );
 }
@@ -315,7 +418,7 @@ function TargetNotice({ event, close }: { event: any; close: () => void }) {
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close}>
       <ScrollView
-        style={{ backgroundColor: "#000b" }}
+        style={{ backgroundColor: c.overlay }}
         contentContainerStyle={{
           padding: 18,
           flexGrow: 1,

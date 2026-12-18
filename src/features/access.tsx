@@ -1,3 +1,4 @@
+import { useScreenBack } from "../hooks/navigation";
 import { useState, useEffect, useRef } from "react";
 import {
   ScrollView,
@@ -6,12 +7,10 @@ import {
   View,
   Text,
   Pressable,
-  BackHandler,
   TextInput,
-  Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { B, Card, T, usePalette, usePrefs } from "../components/ui";
+import { B, Card, T, dialog, usePalette, usePrefs } from "../components/ui";
 import { db, configured } from "../services/db";
 import { Brand } from "../components/trading";
 
@@ -59,14 +58,7 @@ export function Login() {
       navigate("login");
     }
   }
-  useEffect(() => {
-    const h = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (page === "login") return false;
-      back();
-      return true;
-    });
-    return () => h.remove();
-  });
+  useScreenBack(false, page + step, back, page === "login");
   const [busy, setBusy] = useState(false);
   const [keyboardTop, setKeyboardTop] = useState<number>();
   const [top, setTop] = useState(0);
@@ -74,12 +66,20 @@ export function Login() {
   const frame = useRef<View>(null);
   const scroll = useRef<ScrollView>(null);
   const revealSubmit = () => {
-    if (passwordInput.current?.isFocused()) scroll.current?.scrollToEnd({animated: false});
+    if (passwordInput.current?.isFocused())
+      scroll.current?.scrollToEnd({ animated: false });
   };
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", e => setKeyboardTop(e.endCoordinates.screenY));
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardTop(undefined));
-    return () => { show.remove(); hide.remove(); };
+    const show = Keyboard.addListener("keyboardDidShow", (e) =>
+      setKeyboardTop(e.endCoordinates.screenY),
+    );
+    const hide = Keyboard.addListener("keyboardDidHide", () =>
+      setKeyboardTop(undefined),
+    );
+    return () => {
+      show.remove();
+      hide.remove();
+    };
   }, []);
   const submitting = useRef(false);
   const passwordInput = useRef<TextInput>(null);
@@ -103,16 +103,25 @@ export function Login() {
     inform("");
     if (!configured) return warn("Sign-in unavailable.");
     if (reg && name.trim().length < 2) return warn("Enter your display name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return warn("Enter a valid email address.");
-    if (!password || (reg && password.length < 8)) return warn(reg ? "Choose at least 8 characters." : "Enter your password.");
-    const credentials = {email: address, password};
-    const {data, error} = reg
-      ? await db.auth.signUp({...credentials, options:{data:{display_name:name.trim(), style, group}}})
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address))
+      return warn("Enter a valid email address.");
+    if (!password || (reg && password.length < 8))
+      return warn(
+        reg ? "Choose at least 8 characters." : "Enter your password.",
+      );
+    const credentials = { email: address, password };
+    const { data, error } = reg
+      ? await db.auth.signUp({
+          ...credentials,
+          options: { data: { display_name: name.trim(), style, group } },
+        })
       : await db.auth.signInWithPassword(credentials);
     if (error) return warn(error.message);
     if (reg && !data.session) {
       navigate("login");
-      inform("Check your inbox and confirm your email, then return here to sign in.");
+      inform(
+        "Check your inbox and confirm your email, then return here to sign in.",
+      );
     }
   }
   const input = (
@@ -127,7 +136,7 @@ export function Login() {
         alignItems: "center",
         backgroundColor: c.bg,
         borderWidth: 1,
-        borderColor: c.line,
+        borderColor: c.outline,
         paddingHorizontal: 14,
         borderRadius: 13,
         gap: 10,
@@ -141,8 +150,14 @@ export function Login() {
           minHeight: 48,
         }}
         ref={label === "Password" ? passwordInput : undefined}
-        onFocus={label === "Password" ? () => requestAnimationFrame(revealSubmit) : undefined}
-        returnKeyType={label === "Password" ? "go" : label === "Email" ? "next" : "done"}
+        onFocus={
+          label === "Password"
+            ? () => requestAnimationFrame(revealSubmit)
+            : undefined
+        }
+        returnKeyType={
+          label === "Password" ? "go" : label === "Email" ? "next" : "done"
+        }
         onSubmitEditing={() => {
           if (label === "Password") void submit();
           if (label === "Email") passwordInput.current?.focus();
@@ -151,8 +166,17 @@ export function Login() {
         keyboardType={label === "Email" ? "email-address" : "default"}
         autoCapitalize={label === "Your name" ? "words" : "none"}
         autoCorrect={false}
+        selectionColor={c.green}
         secureTextEntry={label === "Password"}
-        autoComplete={label === "Email" ? "email" : label === "Password" ? (reg ? "new-password" : "current-password") : "name"}
+        autoComplete={
+          label === "Email"
+            ? "email"
+            : label === "Password"
+              ? reg
+                ? "new-password"
+                : "current-password"
+              : "name"
+        }
         placeholder={label}
         placeholderTextColor={c.muted}
         value={value}
@@ -183,179 +207,224 @@ export function Login() {
     <View
       ref={frame}
       collapsable={false}
-      style={{flex: 1}}
+      style={{ flex: 1 }}
       onLayout={() => frame.current?.measureInWindow((_x, y) => setTop(y))}
     >
-    <ScrollView
-      ref={scroll}
-      onLayout={revealSubmit}
-      onContentSizeChange={revealSubmit}
-      style={{ flex: 1, maxHeight: keyboardTop === undefined ? undefined : Math.max(1, keyboardTop - top - 12) }}
-      key={page + step}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{
-        padding: 18,
-        gap: 12,
-        width: "100%",
-        maxWidth: 540,
-        alignSelf: "center",
-        paddingBottom: 16,
-      }}
-    >
-      <View
+      <ScrollView
+        ref={scroll}
+        onLayout={revealSubmit}
+        onContentSizeChange={revealSubmit}
         style={{
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
+          flex: 1,
+          maxHeight:
+            keyboardTop === undefined
+              ? undefined
+              : Math.max(1, keyboardTop - top - 12),
+        }}
+        key={page + step}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{
+          padding: 18,
+          gap: 12,
+          width: "100%",
+          maxWidth: 540,
+          alignSelf: "center",
+          paddingBottom: 16,
         }}
       >
-        <Brand />
-        <Pressable
-          accessibilityLabel="Toggle theme"
-          hitSlop={12}
-          onPress={() => theme.set(c.dark ? "Light" : "Dark")}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
         >
-          <Ionicons
-            name={c.dark ? "sunny-outline" : "moon-outline"}
-            color={c.text}
-            size={24}
-          />
-        </Pressable>
-      </View>
-      {page === "wizard" ? (
-        <>
-          <View
-            style={{ flexDirection: "row", justifyContent: "space-between" }}
+          <Brand />
+          <Pressable
+            accessibilityLabel="Toggle theme"
+            hitSlop={12}
+            onPress={() => theme.set(c.dark ? "Light" : "Dark")}
           >
-            <T bold color={c.green}>
-              STEP {step + 1} OF 3
-            </T>
-            <B label="Skip" on={() => navigate("login")} />
-          </View>
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            {tour.map((x, i) => (
-              <View
-                key={x.title}
-                style={{
-                  flex: 1,
-                  height: 5,
-                  borderRadius: 8,
-                  backgroundColor: i <= step ? c.green : c.line,
-                }}
-              />
-            ))}
-          </View>
-          {title(current.title)}
-          <T color={c.muted}>{current.copy}</T>
-          {current.items.map((x) => (
-            <B
-              key={x}
-              label={(selected === x ? "✓  " : "") + x}
-              primary={selected === x}
-              on={() =>
-                step === 0 ? select(x) : step === 1 ? choose(x) : theme.set(x)
-              }
+            <Ionicons
+              name={c.dark ? "sunny-outline" : "moon-outline"}
+              color={c.text}
+              size={24}
             />
-          ))}
-          <B
-            primary
-            label={step === 2 ? "Continue to registration" : "Continue  →"}
-            on={() => (step < 2 ? jump(step + 1) : navigate("register"))}
-          />
-          <B label="Back" on={back} />
-        </>
-      ) : (
-        <>
-          {!typing && (
-            <View style={{gap: 4}}>
-              <T bold size={24}>{reg ? "Create your account" : "Welcome back"}</T>
-              <T size={14} color={c.muted}>Use your email and password</T>
-            </View>
-          )}
-          <Card>
+          </Pressable>
+        </View>
+        {page === "wizard" ? (
+          <>
             <View
-              style={{
-                flexDirection: "row",
-                backgroundColor: c.bg,
-                borderRadius: 12,
-                padding: 4,
-                marginBottom: 4,
-              }}
+              style={{ flexDirection: "row", justifyContent: "space-between" }}
             >
-              {["Log in", "Sign up"].map((x, i) => (
-                <Pressable
-                  key={x}
-                  accessibilityRole="tab"
-                  accessibilityState={{selected: reg === !!i}}
-                  disabled={busy}
-                  onPress={() => { Keyboard.dismiss(); if (reg !== !!i) navigate(i ? "register" : "login"); }}
+              <T bold color={c.green}>
+                STEP {step + 1} OF 3
+              </T>
+              <B label="Skip" on={() => navigate("login")} />
+            </View>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              {tour.map((x, i) => (
+                <View
+                  key={x.title}
                   style={{
                     flex: 1,
-                    minHeight: 44,
-                    justifyContent: "center",
-                    alignItems: "center",
-                    backgroundColor: reg === !!i ? c.card : "transparent",
-                    borderRadius: 9,
-                    borderWidth: 1,
-                    borderColor: reg === !!i ? c.line : "transparent",
+                    height: 5,
+                    borderRadius: 8,
+                    backgroundColor: i <= step ? c.green : c.line,
                   }}
-                >
-                  <T bold size={14} color={reg === !!i ? c.green : c.muted}>
-                    {x}
-                  </T>
-                </Pressable>
+                />
               ))}
             </View>
-            {reg && (
-              <>
-                <T bold size={13}>
-                  Display name
+            {title(current.title)}
+            <T color={c.muted}>{current.copy}</T>
+            {current.items.map((x) => (
+              <B
+                key={x}
+                label={(selected === x ? "✓  " : "") + x}
+                primary={selected === x}
+                on={() =>
+                  step === 0 ? select(x) : step === 1 ? choose(x) : theme.set(x)
+                }
+              />
+            ))}
+            <B
+              primary
+              label={step === 2 ? "Continue to registration" : "Continue  →"}
+              on={() => (step < 2 ? jump(step + 1) : navigate("register"))}
+            />
+            <B label="Back" on={back} />
+          </>
+        ) : (
+          <>
+            {!typing && (
+              <View style={{ gap: 4 }}>
+                <T bold size={24}>
+                  {reg ? "Create your account" : "Welcome back"}
                 </T>
-                {input("Your name", name, setName, 60)}
-              </>
+                <T size={14} color={c.muted}>
+                  Use your email and password
+                </T>
+              </View>
             )}
-            <T bold size={13}>
-              Email
-            </T>
-            {input("Email", email, setEmail, 254)}
-            <T bold size={13}>Password</T>
-            {input("Password", password, setPassword, 128)}
-            <TouchableOpacity
-              testID={reg ? "submit-signup" : "submit-login"}
-              accessibilityRole="button"
-              accessibilityLabel={reg ? "Sign up" : "Log in"}
-              onPress={submit}
-              disabled={busy}
-              activeOpacity={0.78}
-              style={{
-                width: "100%", flexShrink: 0, minHeight: 52,
-                paddingVertical: 12, borderRadius: 12,
-                backgroundColor: c.green, alignItems: "center",
-                justifyContent: "center", opacity: busy ? 0.7 : 1,
-              }}
-            >
-              <Text style={{fontSize: 17, fontWeight: "700", color: c.ink}}>
-                {busy ? "Please wait…" : reg ? "Sign up" : "Log in"}
-              </Text>
-            </TouchableOpacity>
-            {notice ? <T color={c.green}>{notice}</T> : null}
-            {message}
-            {reg && !typing && <T size={13} color={c.muted}>Use at least 8 characters. Confirm your email before logging in.</T>}
-          </Card>
-          {!typing && (
-            <View style={{gap: 12, alignItems: "center"}}>
-              <Pressable hitSlop={6} onPress={() => navigate(reg ? "login" : "register")}>
-                <T bold color={c.green}>{reg ? "Already registered? Log in" : "New here? Sign up"}</T>
-              </Pressable>
-              <B label="Start guided setup" on={() => {jump(0); navigate("wizard");}} />
-              <Pressable onPress={() => Alert.alert("Login help", "Confirm your email before signing in. Check your spam folder for the confirmation link.")}>
-                <T color={c.muted} size={13}>Login help · v0.4.2</T>
-              </Pressable>
-            </View>
-          )}
-        </>
-      )}
-    </ScrollView>
+            <Card>
+              <View
+                style={{
+                  flexDirection: "row",
+                  backgroundColor: c.bg,
+                  borderRadius: 12,
+                  padding: 4,
+                  marginBottom: 4,
+                }}
+              >
+                {["Log in", "Sign up"].map((x, i) => (
+                  <Pressable
+                    key={x}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: reg === !!i }}
+                    disabled={busy}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      if (reg !== !!i) navigate(i ? "register" : "login");
+                    }}
+                    style={{
+                      flex: 1,
+                      minHeight: 44,
+                      justifyContent: "center",
+                      alignItems: "center",
+                      backgroundColor: reg === !!i ? c.card : "transparent",
+                      borderRadius: 9,
+                      borderWidth: 1,
+                      borderColor: reg === !!i ? c.line : "transparent",
+                    }}
+                  >
+                    <T bold size={14} color={reg === !!i ? c.green : c.muted}>
+                      {x}
+                    </T>
+                  </Pressable>
+                ))}
+              </View>
+              {reg && (
+                <>
+                  <T bold size={13}>
+                    Display name
+                  </T>
+                  {input("Your name", name, setName, 60)}
+                </>
+              )}
+              <T bold size={13}>
+                Email
+              </T>
+              {input("Email", email, setEmail, 254)}
+              <T bold size={13}>
+                Password
+              </T>
+              {input("Password", password, setPassword, 128)}
+              <TouchableOpacity
+                testID={reg ? "submit-signup" : "submit-login"}
+                accessibilityRole="button"
+                accessibilityLabel={reg ? "Sign up" : "Log in"}
+                onPress={submit}
+                disabled={busy}
+                activeOpacity={0.78}
+                style={{
+                  width: "100%",
+                  flexShrink: 0,
+                  minHeight: 52,
+                  paddingVertical: 12,
+                  borderRadius: 12,
+                  backgroundColor: c.green,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  opacity: busy ? 0.7 : 1,
+                }}
+              >
+                <Text style={{ fontSize: 17, fontWeight: "700", color: c.ink }}>
+                  {busy ? "Please wait…" : reg ? "Sign up" : "Log in"}
+                </Text>
+              </TouchableOpacity>
+              {notice ? <T color={c.green}>{notice}</T> : null}
+              {message}
+              {reg && !typing && (
+                <T size={13} color={c.muted}>
+                  Use at least 8 characters. Confirm your email before logging
+                  in.
+                </T>
+              )}
+            </Card>
+            {!typing && (
+              <View style={{ gap: 12, alignItems: "center" }}>
+                <Pressable
+                  hitSlop={6}
+                  onPress={() => navigate(reg ? "login" : "register")}
+                >
+                  <T bold color={c.green}>
+                    {reg ? "Already registered? Log in" : "New here? Sign up"}
+                  </T>
+                </Pressable>
+                <B
+                  label="Start guided setup"
+                  on={() => {
+                    jump(0);
+                    navigate("wizard");
+                  }}
+                />
+                <Pressable
+                  onPress={() =>
+                    dialog(
+                      "Login help",
+                      "Confirm your email before signing in. Check your spam folder for the confirmation link.",
+                    )
+                  }
+                >
+                  <T color={c.muted} size={13}>
+                    Login help · v0.5.0
+                  </T>
+                </Pressable>
+              </View>
+            )}
+          </>
+        )}
+      </ScrollView>
     </View>
   );
 }

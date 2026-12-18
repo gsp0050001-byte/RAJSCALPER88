@@ -1,7 +1,7 @@
 import { Pressable, View, ScrollView, Image, Modal, Text } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { T, Row, B, usePalette } from "./ui";
+import { T, B, usePalette } from "./ui";
 type Icon = keyof typeof Ionicons.glyphMap;
 export function Brand() {
   const c = usePalette();
@@ -70,7 +70,7 @@ export function Chips({
           style={{
             paddingHorizontal: 13,
             justifyContent: "center",
-            height: 38,
+            minHeight: 44,
             borderRadius: 19,
             backgroundColor: x === value ? c.green : c.card,
             borderWidth: 1,
@@ -182,6 +182,7 @@ export function Navigation({
         borderTopColor: c.line,
         borderTopWidth: 1,
         flexDirection: "row",
+        flexShrink: 0,
       }}
     >
       {items.map(([s, icon]) => (

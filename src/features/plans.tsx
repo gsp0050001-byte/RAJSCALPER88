@@ -1,5 +1,17 @@
+import { useLayer } from "../hooks/navigation";
 import { useState } from "react";
-import { B, T, Card, Row, Photo, usePalette } from "../components/ui";
+import {
+  B,
+  T,
+  Card,
+  Row,
+  Photo,
+  usePalette,
+  Field,
+  Toggle,
+  Section,
+  dialog,
+} from "../components/ui";
 import { db, upload } from "../services/db";
 import { useFields, useRows, cash, confirmAction } from "../hooks/data";
 export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
@@ -13,6 +25,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
     [opt, choose] = useState<any>(),
     [proof, attach] = useState(""),
     c = usePalette();
+  useLayer(!!opt, () => choose(null));
   if (opt)
     return (
       <Card>
@@ -83,7 +96,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
                     choose(null);
                     attach("");
                     set({});
-                    require("react-native").Alert.alert(
+                    void dialog(
                       "Pending review",
                       "Track this payment in Profile.",
                     );
@@ -242,6 +255,7 @@ export function Payments({
   );
   const { field, v } = useFields(),
     [show, set] = useState("");
+  useLayer(!!show, () => set(""));
   return (
     <>
       <T bold size={18}>
@@ -317,84 +331,177 @@ export function Payments({
 export function Settings({ uid }: { uid: string }) {
   const { rows, state, run } = useRows("app_settings"),
     s = rows[0],
-    { v, field } = useFields();
-  const groups = useRows("groups");
+    groups = useRows("groups");
+  const { v, set } = useFields();
+  const [expanded, open] = useState("");
+  useLayer(!!expanded, () => open(""));
   if (!s) return state;
-  const save = (patch: any) =>
-    run(db.from("app_settings").update(patch).eq("id", s.id));
+  const save = async (patch: Record<string, unknown>) => {
+    await run(
+      db
+        .from("app_settings")
+        .update(patch)
+        .eq("id", s.id)
+        .select("id")
+        .single(),
+    );
+  };
+  const input = (key: string, label: string, initial = "", multi = false) => (
+    <Field
+      label={label}
+      value={v[key] ?? initial ?? ""}
+      multiline={multi}
+      on={(x) => set((old) => ({ ...old, [key]: x }))}
+    />
+  );
+  const name = (key: string) => {
+    const n = v[key]?.trim();
+    if (!n) throw Error("Enter a group name.");
+    if (
+      groups.rows.some(
+        (g) => g.id !== key && g.name.toLowerCase() === n.toLowerCase(),
+      )
+    )
+      throw Error("Choose a different group name.");
+    return n;
+  };
   return (
     <>
       <Card>
-        <T bold>Payment instructions</T>
-        <T>
-          {s.upi} {s.bank}
+        <Section
+          icon="card-outline"
+          title="Payment details"
+          description="Members see these instructions when they select a paid plan."
+        />
+        <T bold size={13}>
+          UPI ID
         </T>
-        {field("upi", "UPI ID")}
-        {field("bank", "Bank details")}
+        {input("upi", "name@bank", s.upi)}
+        <T bold size={13}>
+          Bank details
+        </T>
+        {input("bank", "Account name, number and IFSC", s.bank, true)}
         <B
-          label="Save instructions"
-          on={() => save({ upi: v.upi ?? s.upi, bank: v.bank ?? s.bank })}
+          primary
+          label="Save payment details"
+          on={async () => {
+            const upi = (v.upi ?? s.upi ?? "").trim(),
+              bank = (v.bank ?? s.bank ?? "").trim();
+            if (upi && !/^[^\s@]+@[^\s@]+$/.test(upi))
+              throw Error("Check the UPI ID.");
+            await save({ upi, bank });
+            set(({ upi, bank, ...rest }) => rest);
+            void dialog(
+              "Payment details saved",
+              "Members will see your updated instructions.",
+            );
+          }}
         />
         {s.qr && <Photo bucket="qr" path={s.qr} />}
         <B
-          label="Upload UPI QR"
+          label={s.qr ? "Replace payment QR" : "Upload payment QR"}
           on={async () => {
             const qr = await upload("qr", uid);
             if (qr) await save({ qr });
           }}
         />
-        <B
-          label={
-            s.comments_enabled
-              ? "Disable comments globally"
-              : "Enable comments globally"
-          }
+      </Card>
+      <Card>
+        <Section
+          icon="chatbubbles-outline"
+          title="Community"
+          description="When enabled, individual posts can allow comments."
+        />
+        <Toggle
+          label="Allow post comments"
+          value={s.comments_enabled}
           on={() => save({ comments_enabled: !s.comments_enabled })}
         />
       </Card>
       <Card>
-        {field("group", "Group name")}
+        <Section
+          icon="people-outline"
+          title="Groups"
+          description="Manage visibility and access. Plans determine membership."
+        />
+        {input("group", "New group name")}
         <B
           label="Add group"
-          on={() => run(db.from("groups").insert({ name: v.group }))}
+          primary
+          on={async () => {
+            await run(db.from("groups").insert({ name: name("group") }));
+            set((old) => ({ ...old, group: "" }));
+          }}
         />
+        {groups.state}
+        {groups.rows.map((g) => (
+          <GroupItem
+            key={g.id}
+            group={g}
+            active={expanded === g.id}
+            toggle={() => open(expanded === g.id ? "" : g.id)}
+            run={run}
+          />
+        ))}
+        {groups.more}
       </Card>
-      {groups.rows.map((g) => (
-        <Card key={g.id}>
-          <T bold>{g.name}</T>
-          {field(g.id, "New name")}
-          <Row>
-            {["enabled", "visible"].map((k) => (
-              <B
-                key={k}
-                label={k + " " + (g[k] ? "on" : "off")}
-                on={() =>
-                  run(
-                    db
-                      .from("groups")
-                      .update({ [k]: !g[k] })
-                      .eq("id", g.id),
-                  )
-                }
-              />
-            ))}
-            <B
-              label="Rename"
-              on={() =>
-                run(db.from("groups").update({ name: v[g.id] }).eq("id", g.id))
-              }
-            />
-            <B
-              label="Delete"
-              on={() =>
-                confirmAction("Delete unused group?", () =>
-                  run(db.from("groups").delete().eq("id", g.id)),
-                )
-              }
-            />
-          </Row>
-        </Card>
-      ))}
     </>
+  );
+}
+function GroupItem({
+  group: g,
+  active,
+  toggle,
+  run,
+}: {
+  group: any;
+  active: boolean;
+  toggle: () => void;
+  run: (q: PromiseLike<any>) => Promise<any>;
+}) {
+  const [name, change] = useState(g.name as string);
+  const c = usePalette();
+  const update = (patch: Record<string, unknown>) =>
+    run(db.from("groups").update(patch).eq("id", g.id).select("id").single());
+  return (
+    <Card>
+      <Row>
+        <T bold>{g.name}</T>
+        <T size={13} color={g.enabled ? c.green : c.muted}>
+          {g.enabled ? (g.visible ? "Visible" : "Hidden") : "Disabled"}
+        </T>
+      </Row>
+      <B label={active ? "Close group settings" : "Manage group"} on={toggle} />
+      {active && (
+        <>
+          <Field label="Group name" value={name} on={change} />
+          <B
+            label="Rename"
+            on={() => {
+              if (!name.trim()) throw Error("Enter a group name.");
+              return update({ name: name.trim() });
+            }}
+          />
+          <Toggle
+            label="Enable access"
+            value={g.enabled}
+            on={() => update({ enabled: !g.enabled })}
+          />
+          <Toggle
+            label="List for nonmembers"
+            value={g.visible}
+            on={() => update({ visible: !g.visible })}
+          />
+          <B
+            label="Delete unused group"
+            on={() =>
+              confirmAction("Delete " + g.name + "?", () =>
+                run(db.from("groups").delete().eq("id", g.id)),
+              )
+            }
+          />
+        </>
+      )}
+    </Card>
   );
 }

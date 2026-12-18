@@ -1,21 +1,23 @@
+import { useLayer } from "../hooks/navigation";
 import { Badge, Metrics } from "../components/trading";
 import { register } from "../services/push";
 import { result } from "../services/db";
 import { useEffect, useState } from "react";
-import { B, T, Card, Row, Photo, usePalette } from "../components/ui";
+import { B, T, Card, Row, Photo } from "../components/ui";
 import { db, upload } from "../services/db";
 import { useFields, useRows, cash, confirmAction } from "../hooks/data";
 export function Groups({ open }: { open: (id: string) => void }) {
   const { rows, state } = useRows("list_groups");
   const { v: query, field: input } = useFields();
-  const [members, show] = useState<string[]>([]);
+  const [members, show] = useState<string[] | null>(null);
+  useLayer(!!members, () => show(null));
   return (
     <>
-      {members.length > 0 && (
+      {members && (
         <Card>
           <T bold>Group members</T>
-          <T>{members.join(", ")}</T>
-          <B label="Close" on={() => show([])} />
+          <T>{members.join(", ") || "No members yet"}</T>
+          <B label="Close" on={() => show(null)} />
         </Card>
       )}
       {state}
@@ -92,7 +94,13 @@ export function Profile({ uid }: { uid: string }) {
           </T>
         ))}
       {field("name", "Display name")}
-      <B label="Save name" on={() => save({ name: v.name })} />
+      <B
+        label="Save name"
+        on={() => {
+          if (!v.name?.trim()) throw Error("Enter a display name.");
+          return save({ name: v.name.trim() });
+        }}
+      />
       <B
         label="Change avatar"
         on={async () => {
@@ -119,10 +127,10 @@ export function Profile({ uid }: { uid: string }) {
 }
 export function Admin({ dashboard = false }: { dashboard?: boolean }) {
   const { v, field } = useFields(),
-    [selected, pick] = useState(""),
-    c = usePalette();
+    [selected, pick] = useState("");
   const [group, filter] = useState(""),
     [status, choose] = useState("All");
+  useLayer(!!selected, () => pick(""));
   const [tierFilter, setTier] = useState("");
   const [search, setSearch] = useState("");
   useEffect(() => {
@@ -154,7 +162,9 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
     );
   return (
     <>
-      <Card><T>Members appear here after email registration.</T></Card>
+      <Card>
+        <T>Members appear here after email registration.</T>
+      </Card>
       <Row>
         {["All", "Active", "Expired", "Disabled"].map((x) => (
           <B label={x} key={x} primary={status === x} on={() => choose(x)} />

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { db, result } from "../services/db";
-import { Field, B, T } from "../components/ui";
+import { Field, B, T, dialog } from "../components/ui";
 export function useRows(
   table: string,
   select = "*",
@@ -65,16 +65,6 @@ export function useFields() {
 }
 export const cash = (n: number) =>
   "₹" + (n / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-export const confirmAction = (message: string, action: () => any) =>
-  new Promise<void>((resolve, reject) => {
-    require("react-native").Alert.alert("Please confirm", message, [
-      { text: "Cancel", onPress: resolve },
-      {
-        text: "Confirm",
-        onPress: () =>
-          Promise.resolve()
-            .then(action)
-            .then(() => resolve(), reject),
-      },
-    ]);
-  });
+export async function confirmAction(message: string, action: () => any) {
+  if (await dialog("Please confirm", message, true)) await action();
+}

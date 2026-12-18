@@ -23,7 +23,12 @@ test("membership, RLS, private proof and serialized decisions", async () => {
  grant select,insert on storage.objects to authenticated;`);
     for (const f of readdirSync("supabase/migrations").sort())
       await run(readFileSync("supabase/migrations/" + f, "utf8"));
-    assert.equal(await value("select has_function_privilege('anon','public.dashboard()','execute')"),false)
+    assert.equal(
+      await value(
+        "select has_function_privilege('anon','public.dashboard()','execute')",
+      ),
+      false,
+    );
     await run(readFileSync("supabase/seed.sql", "utf8"));
     await run(`insert into auth.users(id,email) values('${user}','member@example.org'),('${admin}','admin@example.org');
  update roles set role='ADMIN' where user_id='${admin}';
@@ -60,10 +65,20 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     await login(admin);
     await run("select decide_payment('" + rejected + "',false,'Unmatched')");
     assert.equal(await value("select count(*) from subscriptions"), 0);
-    assert.equal(await value("select count(*) from notifications where message='Payment pending review'"),2)
+    assert.equal(
+      await value(
+        "select count(*) from notifications where message='Payment pending review'",
+      ),
+      2,
+    );
     await run(approve);
     await run(approve);
-    assert.equal(await value("select id from search_members('MEMBER@example.org','All',null,null)"),user);
+    assert.equal(
+      await value(
+        "select id from search_members('MEMBER@example.org','All',null,null)",
+      ),
+      user,
+    );
     assert.equal(
       await value("select count(*) from search_members('','All',null,'VIP')"),
       1,
@@ -176,6 +191,92 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     assert.equal(
       await value("select count(*) from search_members('','All',null,null)"),
       0,
+    );
+    const send = (audience, recipients, body = "Hello") =>
+      `select send_broadcast('${audience}',array[${recipients}]::uuid[],'{"title":"Private","body":"${body}"}','{}','',false)`;
+    const recipient = "'" + user + "'";
+    await assert.rejects(run(send("Members", recipient)), /Forbidden/);
+    await login(admin);
+    await assert.rejects(run(send("Members", "")), /recipients/);
+    await assert.rejects(run(send("Groups", "")), /recipients/);
+    await assert.rejects(run(send("Everyone", recipient)), /recipients/);
+    await assert.rejects(run(send("Members", recipient, "  ")), /message/);
+    await assert.rejects(
+      run(send("Members", "'" + admin + "'")),
+      /unavailable/,
+    );
+    const pid = await value(send("Members", recipient));
+    await login(user);
+    assert.equal(
+      await value(
+        `select count(*) from posts where id='${pid}' and not everyone`,
+      ),
+      1,
+    );
+    assert.equal(
+      await value(`select count(*) from notifications where post_id='${pid}'`),
+      1,
+    );
+    await assert.rejects(
+      run("select * from post_recipients"),
+      /permission denied/,
+    );
+    await run("reset role");
+    const other = await value(
+      `select id from profiles where id not in ('${user}','${admin}') limit 1`,
+    );
+    await login(other);
+    assert.equal(
+      await value(`select count(*) from posts where id='${pid}'`),
+      0,
+    );
+    assert.equal(
+      await value(`select count(*) from notifications where post_id='${pid}'`),
+      0,
+    );
+    await login(admin);
+    const quiet = await value(
+      `select send_broadcast('Everyone','{}','{"title":"Quiet","body":"For everyone","notify":false}','{}','',false)`,
+    );
+    const groupPost = await value(
+      `select send_broadcast('Groups','{}','{"title":"Group test","body":"For members"}',array[(select id from groups where name='Free Community')],'',false)`,
+    );
+    const signal = await value(
+      `select send_broadcast('Members',array['${user}']::uuid[],'{"title":"Setup","symbol":"TEST","market":"Demo","timeframe":"5m","side":"BUY","entry":"10","sl":"9","target1":"11","target2":"12"}','{}','',true)`,
+    );
+    await run("update app_settings set comments_enabled=false");
+    await login(user);
+    assert.equal(
+      await value("select comments_enabled from app_settings"),
+      false,
+    );
+    assert.equal(
+      await value(
+        `select count(*) from posts where id in ('${quiet}','${groupPost}','${signal}')`,
+      ),
+      3,
+    );
+    assert.equal(
+      await value(
+        `select count(*) from notifications where post_id='${quiet}'`,
+      ),
+      0,
+    );
+    assert.equal(
+      await value(`select count(*) from signals where post_id='${signal}'`),
+      1,
+    );
+    await login(other);
+    assert.equal(
+      await value(`select count(*) from signals where post_id='${signal}'`),
+      0,
+    );
+    await run("reset role");
+    assert.equal(
+      (await value(
+        `select count(*) from claim_jobs() where body='New broadcast'`,
+      )) > 0,
+      true,
     );
   } finally {
     await db.close();

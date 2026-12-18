@@ -1,7 +1,18 @@
-import { Levels, Badge, Chips } from "../components/trading";
-import { useState } from "react";
-import { View, ScrollView } from "react-native";
-import { T, B, Card, Row, Photo, usePalette } from "../components/ui";
+import { Levels, Chips } from "../components/trading";
+import { useLayer } from "../hooks/navigation";
+import { useState, useEffect } from "react";
+import { View, ToastAndroid } from "react-native";
+import {
+  T,
+  B,
+  Card,
+  Row,
+  Photo,
+  usePalette,
+  Field,
+  Toggle,
+  Section,
+} from "../components/ui";
 import { db, upload } from "../services/db";
 import { useRows, useFields, confirmAction } from "../hooks/data";
 const statuses = [
@@ -94,6 +105,9 @@ function Post({ p, admin, uid, run }: any) {
     run(db.from("posts").update(patch).eq("id", p.id));
   const [moreEmoji, toggleEmoji] = useState(false);
   const [reply, toggleReply] = useState(false);
+  useLayer(edit, () => toggle(false));
+  useLayer(reply, () => toggleReply(false));
+  useLayer(moreEmoji, () => toggleEmoji(false));
   const emojis = Array.from(
     new Set<string>([
       "🔥",
@@ -278,172 +292,332 @@ function Post({ p, admin, uid, run }: any) {
     </Card>
   );
 }
-export function Composer({ uid }: { uid: string }) {
+
+type Recipient = { id: string; name: string; email?: string; phone?: string };
+function ContactSearch({
+  selected,
+  toggle,
+}: {
+  selected: Recipient[];
+  toggle: (r: Recipient) => void;
+}) {
+  const [query, setQuery] = useState(""),
+    [search, find] = useState("");
+  useEffect(() => {
+    const h = setTimeout(() => find(query.trim()), 250);
+    return () => clearTimeout(h);
+  }, [query]);
+  const { rows, state, more } = useRows("search_members", "*", {
+    search_text: search,
+    group_filter: null,
+    account_filter: "All",
+    plan_filter: null,
+  });
+  const results = rows.filter((r) => r.enabled);
+  return (
+    <>
+      <Field label="Search name, email or mobile" value={query} on={setQuery} />
+      {query.trim() !== search ? (
+        <T>Searching…</T>
+      ) : (
+        <>
+          {state ||
+            (!results.length && <T>No enabled members on this page.</T>)}
+          {results.map((r) => (
+            <B
+              key={r.id}
+              label={r.name + " · " + (r.email || r.phone || r.id.slice(0, 8))}
+              primary={selected.some((x) => x.id === r.id)}
+              on={() => toggle(r)}
+            />
+          ))}
+          {more}
+        </>
+      )}
+    </>
+  );
+}
+export function Composer({
+  uid,
+  initialSignal,
+  close,
+  done,
+}: {
+  uid: string;
+  initialSignal: boolean;
+  close: () => void;
+  done: () => void;
+}) {
   const { v, set, field } = useFields(),
-    [signal, kind] = useState(false),
-    [ids, choose] = useState<string[]>([]),
+    signal = initialSignal,
     [image, attach] = useState(""),
     [sell, side] = useState(false);
   const c = usePalette();
-  const { rows, run } = useRows("groups");
-  const [expanded, expand] = useState(false);
+  const { rows, run, state } = useRows("groups");
+  const [audience, pick] = useState("Groups"),
+    [selected, choose] = useState<Recipient[]>([]);
+  const [search, find] = useState("");
   const [comments, allowComments] = useState(true),
     [reactions, allowReactions] = useState(true),
     [notify, allowPush] = useState(true);
-  if (!expanded)
-    return (
-      <Row>
-        <B
-          label="＋ New broadcast"
-          on={() => {
-            kind(false);
-            expand(true);
-          }}
-        />
-        <B
-          label="＋ Share signal"
-          primary
-          on={() => {
-            kind(true);
-            expand(true);
-          }}
-        />
-      </Row>
+  const [uploading, busy] = useState(false);
+  const settings = useRows("app_settings").rows[0];
+  const available = rows.filter(
+    (g) =>
+      g.enabled && g.name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const toggle = (item: Recipient) =>
+    choose((list) =>
+      list.some((x) => x.id === item.id)
+        ? list.filter((x) => x.id !== item.id)
+        : [...list, item],
     );
+  const everyone = audience === "Everyone";
+  const summary = everyone
+    ? "all members"
+    : selected.length + " " + (selected.length===1 ? audience.slice(0,-1) : audience).toLowerCase();
+  async function send() {
+    if (uploading) throw Error("Wait for the chart to finish uploading.");
+    const title = v.title?.trim(),
+      body = v.body?.trim() || "";
+    if (!title || title.length > 160)
+      throw Error("Enter a title of up to 160 characters.");
+    if (!signal && !body) throw Error("Enter a message.");
+    if (!everyone && !selected.length)
+      throw Error("Select at least one recipient.");
+    if (signal) {
+      if (["symbol", "market", "timeframe"].some((k) => !v[k]?.trim()))
+        throw Error("Enter a symbol, market and timeframe.");
+      const prices = [
+        "entry",
+        "sl",
+        "target1",
+        "target2",
+        ...(v.entry_high ? ["entry_high"] : []),
+      ];
+      if (
+        prices.some(
+          (k) =>
+            !/^\d+(\.\d+)?$/.test(v[k]) ||
+            !Number.isFinite(+v[k]) ||
+            +v[k] <= 0,
+        )
+      )
+        throw Error("Enter positive prices for the entry, stop and targets.");
+      if (v.entry_high && +v.entry_high < +v.entry)
+        throw Error("Entry high cannot be below the entry price.");
+    }
+    const ids = selected.map((x) => x.id);
+    await confirmAction(
+      "Send “" +
+        title +
+        "” to " +
+        summary +
+        "?" +
+        (everyone
+          ? ""
+          : "\n" +
+            selected.map((r) => r.email || r.phone || r.name).join(", ")),
+      async () => {
+        await run(
+          db.rpc("send_broadcast", {
+            audience,
+            contacts: audience === "Members" ? ids : [],
+            targets: audience === "Groups" ? ids : [],
+            chart: image,
+            trade: signal,
+            details: {
+              ...v,
+              title,
+              body,
+              side: sell ? "SELL" : "BUY",
+              comments: !!settings?.comments_enabled && comments,
+              reactions,
+              notify,
+            },
+          }),
+        );
+        ToastAndroid.show("Published to " + summary, ToastAndroid.SHORT);
+        done();
+      },
+    );
+  }
   return (
-    <Card>
-      <Row>
-        <T bold size={18}>
-          Share chart setup
-        </T>
-        <B label="Close" on={() => expand(false)} />
-      </Row>
-      <Row>
-        <B label="Broadcast" primary={!signal} on={() => kind(false)} />
-        <B label="Signal" primary={signal} on={() => kind(true)} />
-      </Row>
-      {field("title", "Setup or announcement title")}
-      {field("body", "Analysis or message")}
-      {signal && (
-        <>
-          <B label={sell ? "SELL" : "BUY"} on={() => side(!sell)} />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {[
-              "symbol",
-              "market",
-              "timeframe",
-              "entry",
-              "entry_high",
-              "sl",
-              "target1",
-              "target2",
-            ].map((k, i) => (
-              <View key={k} style={{ flexBasis: "46%", flexGrow: 1, gap: 5 }}>
-                <T color={k === "sl" ? c.red : c.muted} size={12}>
-                  {
+    <>
+      <Card>
+        <Section
+          icon="create-outline"
+          title={signal ? "Trade setup" : "Message"}
+          description={
+            signal
+              ? "Add levels and optional analysis."
+              : "Write an update for your community."
+          }
+        />
+        {field("title", signal ? "Setup title" : "Title")}
+        <Field
+          label={signal ? "Analysis (optional)" : "Message"}
+          value={v.body || ""}
+          multiline
+          on={(body) => set((old) => ({ ...old, body }))}
+        />
+        {signal && (
+          <>
+            <B label={sell ? "SELL" : "BUY"} on={() => side(!sell)} />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {[
+                "symbol",
+                "market",
+                "timeframe",
+                "entry",
+                "entry_high",
+                "sl",
+                "target1",
+                "target2",
+              ].map((k, i) => (
+                <View key={k} style={{ flexBasis: "46%", flexGrow: 1, gap: 5 }}>
+                  <T color={k === "sl" ? c.red : c.muted} size={12}>
+                    {
+                      [
+                        "Symbol",
+                        "Market",
+                        "Timeframe",
+                        "Entry",
+                        "Entry high",
+                        "Stop loss",
+                        "Target 1",
+                        "Target 2",
+                      ][i]
+                    }
+                  </T>
+                  {field(
+                    k,
                     [
-                      "Symbol",
-                      "Market",
-                      "Timeframe",
-                      "Entry",
-                      "Entry high",
-                      "Stop loss",
-                      "Target 1",
-                      "Target 2",
-                    ][i]
-                  }
-                </T>
-                {field(
-                  k,
-                  [
-                    "NIFTY",
-                    "Index",
-                    "5 min",
-                    "Price",
-                    "Optional",
-                    "Price",
-                    "Price",
-                    "Price",
-                  ][i],
-                  i >= 3,
-                )}
-              </View>
-            ))}
-          </View>
-        </>
-      )}
-      <B
-        label={image ? "Replace chart" : "Attach chart"}
-        on={async () => attach((await upload("charts", uid)) || image)}
-      />
-      {image && <Photo bucket="charts" path={image} />}
-      <T bold>Audience</T>
-      <Row>
-        <B label="Everyone" primary={!ids.length} on={() => choose([])} />
-        {rows
-          .filter((g) => g.enabled)
-          .map((g) => (
+                      "NIFTY",
+                      "Index",
+                      "5 min",
+                      "Price",
+                      "Optional",
+                      "Price",
+                      "Price",
+                      "Price",
+                    ][i],
+                    i >= 3,
+                  )}
+                </View>
+              ))}
+            </View>
+          </>
+        )}
+        <B
+          label={image ? "Replace chart" : "Attach chart"}
+          on={async () => {
+            busy(true);
+            try {
+              attach((await upload("charts", uid)) || image);
+            } finally {
+              busy(false);
+            }
+          }}
+        />
+        {!!image && <Photo bucket="charts" path={image} />}
+
+        {!!image && <B label="Remove chart" on={() => attach("")} />}
+      </Card>
+      <Card>
+        <Section
+          icon="people-outline"
+          title="Recipients"
+          description={
+            everyone
+              ? "Every enabled account can see this post."
+              : "Choose " +
+                audience.toLowerCase() +
+                " to receive this post."
+          }
+        />
+        <Row>
+          {["Groups", "Members", "Everyone"].map((a) => (
             <B
-              key={g.id}
-              label={g.name}
-              primary={ids.includes(g.id)}
-              on={() =>
-                choose(
-                  ids.includes(g.id)
-                    ? ids.filter((i) => i !== g.id)
-                    : [...ids, g.id],
-                )
-              }
+              key={a}
+              primary={a === audience}
+              label={a}
+              on={() => {
+                if (a !== audience) {
+                  choose([]);
+                  pick(a);
+                  find("");
+                }
+              }}
             />
           ))}
-      </Row>
-      <Row>
-        <B
-          primary={comments}
-          label={"Comments " + (comments ? "on" : "off")}
-          on={() => allowComments(!comments)}
+        </Row>
+        {!everyone && (
+          <>
+            <T bold>{selected.length} selected</T>
+            <Row>
+              {selected.map((r) => (
+                <B
+                  key={r.id}
+                  label={"× " + (r.email || r.phone || r.name)}
+                  on={() => toggle(r)}
+                />
+              ))}
+            </Row>
+          </>
+        )}
+        {audience === "Groups" && (
+          <>
+            <Field label="Search groups" value={search} on={find} />
+            {state || (!available.length && <T>No matching groups</T>)}
+            <Row>
+              {available.map((g) => (
+                <B
+                  key={g.id}
+                  label={g.name}
+                  primary={selected.some((x) => x.id === g.id)}
+                  on={() => toggle(g)}
+                />
+              ))}
+            </Row>
+          </>
+        )}
+        {audience === "Members" && (
+          <ContactSearch selected={selected} toggle={toggle} />
+        )}
+      </Card>
+      <Card>
+        <Section
+          icon="options-outline"
+          title="Delivery"
+          description="Alerts appear in the recipient’s inbox."
         />
-        <B
-          primary={reactions}
-          label={"Reactions " + (reactions ? "on" : "off")}
+        {settings?.comments_enabled ? (
+          <Toggle
+            label="Allow comments"
+            value={comments}
+            on={() => allowComments(!comments)}
+          />
+        ) : (
+          <T color={c.muted}>Comments are off in Settings.</T>
+        )}
+        <Toggle
+          label="Allow reactions"
+          value={reactions}
           on={() => allowReactions(!reactions)}
         />
-        <B
-          primary={notify}
-          label={"Notify " + (notify ? "on" : "off")}
+        <Toggle
+          label="Notify recipients"
+          value={notify}
           on={() => allowPush(!notify)}
         />
-      </Row>
-      <B
-        primary
-        label={notify ? "Publish and notify" : "Publish quietly"}
-        on={() =>
-          confirmAction(
-            "Publish to " +
-              (ids.length ? ids.length + " selected groups" : "ALL members") +
-              "?",
-            async () => {
-              await run(
-                db.rpc("publish_post", {
-                  details: {
-                    ...v,
-                    comments,
-                    reactions,
-                    notify,
-                    side: sell ? "SELL" : "BUY",
-                  },
-                  targets: ids,
-                  chart: image,
-                  trade: signal,
-                }),
-              );
-              set({});
-              attach("");
-              expand(false);
-            },
-          )
-        }
-      />
-    </Card>
+        <B
+          primary
+          label={signal ? "Publish signal" : "Send broadcast"}
+          on={send}
+        />
+        <B label="Cancel" on={close} />
+      </Card>
+    </>
   );
 }
