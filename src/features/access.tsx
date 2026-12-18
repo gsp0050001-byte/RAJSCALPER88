@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { B, Card, T, Row, usePalette, usePrefs } from "../components/ui";
-import { db, result, configured } from "../services/db";
+import { db, configured } from "../services/db";
 import { Brand } from "../components/trading";
 
 const tour = [
@@ -30,7 +30,7 @@ const tour = [
     items: ["System", "Dark", "Light"],
   },
 ];
-type Page = "login" | "register" | "code" | "wizard";
+type Page = "login" | "register" | "wizard";
 export function Login() {
   const c = usePalette(),
     theme = usePrefs();
@@ -39,21 +39,20 @@ export function Login() {
     [style, select] = useState("Scalping"),
     [group, choose] = useState("VIP Scalpers");
   const [name, setName] = useState(""),
-    [digits, setDigits] = useState(""),
-    [pin, setPin] = useState(""),
+    [email, setEmail] = useState(""),
+    [password, setPassword] = useState(""),
     [reg, setReg] = useState(false),
-    [wait, setWait] = useState(0),
+    [notice, inform] = useState(""),
     [error, warn] = useState("");
-  const mobile = "+91" + digits;
   function navigate(p: Page) {
     warn("");
-    setPin("");
+    setPassword("");
+    inform("");
     go(p);
     if (p === "login" || p === "register") setReg(p === "register");
   }
   function back() {
     if (page === "wizard" && step > 0) jump(step - 1);
-    else if (page === "code") navigate(reg ? "register" : "login");
     else {
       navigate("login");
     }
@@ -66,49 +65,28 @@ export function Login() {
     });
     return () => h.remove();
   });
-  useEffect(() => {
-    if (!wait) return;
-    const id = setTimeout(() => setWait(wait - 1), 1000);
-    return () => clearTimeout(id);
-  }, [wait]);
   async function request() {
-    if (reg && name.trim().length < 2)
-      return warn("Please enter your display name.");
-    if (!/^[0-9]{10}$/.test(digits))
-      return warn("Enter a 10-digit mobile number.");
-    if (!configured) return warn("Supabase configuration is missing.");
-    {
-      if (wait > 0)
-        return warn(
-          "Please wait " + wait + " seconds before requesting another code.",
-        );
-      await result(
-        db.auth.signInWithOtp({
-          phone: mobile,
-          options: {
-            shouldCreateUser: reg,
-            ...(reg
-              ? { data: { display_name: name.trim(), style, group } }
-              : {}),
-          },
-        }),
-      );
-      setWait(60);
-    }
-    navigate("code");
-  }
-  async function verify() {
-    if (!/^[0-9]{6}$/.test(pin))
-      return warn("Enter the six-digit verification code.");
+    const address = email.trim();
+    inform("");
     if (!configured) return warn("Sign-in unavailable.");
-    await result(db.auth.verifyOtp({ phone: mobile, token: pin, type: "sms" }));
+    if (reg && name.trim().length < 2) return warn("Enter your display name.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return warn("Enter a valid email address.");
+    if (!password || (reg && password.length < 8)) return warn(reg ? "Choose at least 8 characters." : "Enter your password.");
+    const credentials = {email: address, password};
+    const {data, error} = reg
+      ? await db.auth.signUp({...credentials, options:{data:{display_name:name.trim(), style, group}}})
+      : await db.auth.signInWithPassword(credentials);
+    if (error) return warn(error.message);
+    if (reg && !data.session) {
+      navigate("login");
+      inform("Check your inbox and confirm your email, then return here to sign in.");
+    }
   }
   const input = (
     label: string,
     value: string,
     on: (s: string) => void,
     max: number,
-    numeric = true,
   ) => (
     <View
       style={{
@@ -122,24 +100,25 @@ export function Login() {
         gap: 10,
       }}
     >
-      {label === "Mobile number" && <T bold>+91</T>}
       <TextInput
         style={{
           color: c.text,
           flex: 1,
           fontSize: 17,
           minHeight: 55,
-          letterSpacing: max === 6 ? 6 : 0,
         }}
         accessibilityLabel={label}
-        keyboardType={numeric ? "number-pad" : "default"}
-        autoComplete={max === 6 ? "sms-otp" : "off"}
+        keyboardType={label === "Email" ? "email-address" : "default"}
+        autoCapitalize={label === "Your name" ? "words" : "none"}
+        autoCorrect={false}
+        secureTextEntry={label === "Password"}
+        autoComplete={label === "Email" ? "email" : label === "Password" ? (reg ? "new-password" : "current-password") : "name"}
         placeholder={label}
         placeholderTextColor={c.muted}
         value={value}
         onChangeText={(x) => {
           warn("");
-          on(numeric ? x.replace(/\D/g, "") : x);
+          on(x);
         }}
         maxLength={max}
       />
@@ -235,22 +214,6 @@ export function Login() {
           />
           <B label="Back" on={back} />
         </>
-      ) : page === "code" ? (
-        <Card>
-          {title("Verify your number")}
-          <T color={c.muted}>Code sent to +91 ••••••{digits.slice(-4)}</T>
-
-          {input("Code", pin, setPin, 6)}
-          {message}
-          <B primary label="Verify and continue" on={verify} />
-          {configured &&
-            (wait ? (
-              <T>Resend available in {wait}s</T>
-            ) : (
-              <B label="Resend code" on={request} />
-            ))}
-          <B label="Change number" on={back} />
-        </Card>
       ) : (
         <>
           <View
@@ -325,21 +288,24 @@ export function Login() {
                 <T bold size={13}>
                   Display name
                 </T>
-                {input("Your name", name, setName, 60, false)}
+                {input("Your name", name, setName, 60)}
               </>
             )}
             <T bold size={13}>
-              Mobile number
+              Email
             </T>
-            {input("Mobile number", digits, setDigits, 10)}
+            {input("Email", email, setEmail, 254)}
+            <T bold size={13}>Password</T>
+            {input("Password", password, setPassword, 128)}
+            {notice ? <T color={c.green}>{notice}</T> : null}
             {message}
             <B
               primary
-              label={reg ? "Register with OTP  →" : "Continue with OTP  →"}
+              label={reg ? "Create account  →" : "Sign in  →"}
               on={request}
             />
             <T size={13} color={c.muted}>
-              A verification code will be sent by SMS.
+              {reg ? "Use at least 8 characters. Confirm your email before signing in." : "Use the email you registered with."}
             </T>
           </Card>
           <B
@@ -353,7 +319,7 @@ export function Login() {
             onPress={() =>
               Alert.alert(
                 "Help & privacy",
-                "Sign in with your registered phone number. Never share your verification code.",
+                "Confirm your email before signing in. Check your spam folder for the confirmation link.",
               )
             }
           >

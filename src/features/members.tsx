@@ -154,19 +154,7 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
     );
   return (
     <>
-      <Card>
-        {field("phone", "Mobile including country code")}
-        <B
-          label="Create member"
-          on={() =>
-            run(
-              db.functions.invoke("create-member", {
-                body: { phone: v.phone },
-              }),
-            )
-          }
-        />
-      </Card>
+      <Card><T>Members appear here after email registration.</T></Card>
       <Row>
         {["All", "Active", "Expired", "Disabled"].map((x) => (
           <B label={x} key={x} primary={status === x} on={() => choose(x)} />
@@ -194,7 +182,7 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
           />
         ))}
       </Row>
-      {field("search", "Search name, mobile or plan")}
+      {field("search", "Search name, email or plan")}
       {state}
       {rows.map((p) => {
         const term = p,

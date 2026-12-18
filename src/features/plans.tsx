@@ -238,7 +238,7 @@ export function Payments({
 }) {
   const { rows, state, run, more } = useRows(
     "payment_requests",
-    "*,profiles!payment_requests_user_id_fkey(name,phone),plan_options(months,plans(name))",
+    "*,profiles!payment_requests_user_id_fkey(name,email),plan_options(months,plans(name))",
   );
   const { field, v } = useFields(),
     [show, set] = useState("");
@@ -262,7 +262,7 @@ export function Payments({
               {p.plan_options?.months === 0
                 ? "Lifetime"
                 : p.plan_options?.months + " months"}{" "}
-              · {p.profiles?.name} {p.profiles?.phone} · {p.ref}
+              · {p.profiles?.name} {p.profiles?.email} · {p.ref}
             </T>
             <T>
               Paid {p.paid_on} · Submitted{" "}

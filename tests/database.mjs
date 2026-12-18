@@ -25,7 +25,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       await run(readFileSync("supabase/migrations/" + f, "utf8"));
     assert.equal(await value("select has_function_privilege('anon','public.dashboard()','execute')"),false)
     await run(readFileSync("supabase/seed.sql", "utf8"));
-    await run(`insert into auth.users(id) values('${user}'),('${admin}');
+    await run(`insert into auth.users(id,email) values('${user}','member@example.org'),('${admin}','admin@example.org');
  update roles set role='ADMIN' where user_id='${admin}';
  insert into plan_options(plan_id,months,price) select id,1,100 from plans where name='VIP';
  insert into plan_groups(plan_id,group_id) select p.id,g.id from plans p,groups g where p.name='VIP' and g.name='VIP Scalpers';
@@ -63,6 +63,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     assert.equal(await value("select count(*) from notifications where message='Payment pending review'"),2)
     await run(approve);
     await run(approve);
+    assert.equal(await value("select id from search_members('MEMBER@example.org','All',null,null)"),user);
     assert.equal(
       await value("select count(*) from search_members('','All',null,'VIP')"),
       1,

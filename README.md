@@ -14,13 +14,13 @@ npm run bundle
 npx expo run:android
 ```
 
-Android requires both Supabase public environment variables. Restart Metro after creating .env. SMS login requires an enabled phone provider. Android push also requires EXPO_PUBLIC_EAS_PROJECT_ID and GOOGLE_SERVICES_JSON for com.rajscalper88.android.
+Android requires both Supabase public environment variables. Restart Metro after creating .env. Use Supabase email and password with email confirmation. Android push also requires EXPO_PUBLIC_EAS_PROJECT_ID and GOOGLE_SERVICES_JSON for com.rajscalper88.android.
 
 ## Set up staging
 
-1. Create a dedicated staging Supabase project. Enable phone OTP with an SMS provider, configure rate limits and use test phone numbers before launch. Never put private credentials in EXPO_PUBLIC variables.
+1. Create a dedicated staging Supabase project. Configure email confirmation, the confirmation landing URL and SMTP delivery before launch. Never put private credentials in EXPO_PUBLIC variables.
 2. Install the Supabase CLI. Run supabase login and supabase link --project-ref PROJECT_REF. Review supabase db push --dry-run then run supabase db push --include-seed on the empty staging project. The migrations expect Supabase Auth and Storage. Seed data only connects Free Community to the Free plan. Every enabled account inherits that access.
-3. Copy .env.example to .env. Supply the project URL and publishable key. Register and verify the first operator by OTP. Check the Auth user UUID in the project console. In the SQL editor, promote only that verified account using the following statement with its UUID substituted.
+3. Copy .env.example to .env. Supply the project URL and publishable key. Register and verify the first operator by email. Check the Auth user UUID in the project console. In the SQL editor, promote only that verified account using the following statement with its UUID substituted.
 
 ```sql
 update public.roles set role='ADMIN' where user_id='VERIFIED_USER_UUID' returning user_id,role;
@@ -32,7 +32,7 @@ update public.roles set role='ADMIN' where user_id='VERIFIED_USER_UUID' returnin
 
 ## Notifications and reminders
 
-Deploy supabase functions deploy create-member for admin-created accounts. The function requires a valid session, checks the operator role and leaves phone ownership unverified until OTP login. Configure the EAS project and Android FCM v1 credentials, including a GOOGLE_SERVICES_JSON file environment variable for native builds. Enable Expo push access-token security. Store EXPO_ACCESS_TOKEN and a random high-entropy DISPATCH_SECRET in Supabase Edge Function secrets. Deploy with supabase functions deploy dispatch. The dispatcher uses the x-dispatch-secret header in place of user JWTs. Never embed that value in the app.
+Members register directly with email and password. Configure the EAS project and Android FCM v1 credentials, including a GOOGLE_SERVICES_JSON file environment variable for native builds. Enable Expo push access-token security. Store EXPO_ACCESS_TOKEN and a random high-entropy DISPATCH_SECRET in Supabase Edge Function secrets. Deploy with supabase functions deploy dispatch. The dispatcher uses the x-dispatch-secret header in place of user JWTs. Never embed that value in the app.
 
 Enable Cron, Vault and pg_net on staging. Create Vault secrets dispatch_url (the full HTTPS URL of the deployed dispatch function) and dispatch_secret (same value as DISPATCH_SECRET). Run supabase/schedule.sql once. Confirm scheduled jobs succeed. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. A push ticket indicates acceptance only. The dispatcher checks receipts after 15 minutes and skips recorded device tickets on retry. Validate receipts on staging before rollout.
 
