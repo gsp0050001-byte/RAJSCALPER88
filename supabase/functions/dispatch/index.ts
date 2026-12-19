@@ -33,8 +33,31 @@ Deno.serve(async (req) => {
     });
     const access = await auth.getAccessToken();
     if (!access) throw Error("Authorization unavailable");
-    if (req.headers.get("x-dispatch-probe") === "1")
-      return new Response("FCM authorized");
+    if (req.headers.get("x-dispatch-probe") === "1") {
+      const check = await fetch(
+        "https://fcm.googleapis.com/v1/projects/rajscalper88/messages:send",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + access,
+          },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({
+            validate_only: true,
+            message: {
+              topic: "rajscalper88-validation",
+              data: { screen: "inbox" },
+            },
+          }),
+        },
+      );
+      return check.ok
+        ? new Response("FCM HTTP v1 validated")
+        : new Response("FCM validation failed " + check.status, {
+            status: 502,
+          });
+    }
     const { data, error } = await db.rpc("claim_fcm");
     if (error) throw error;
     const batch = new Map<string, Job[]>();
@@ -70,6 +93,7 @@ Deno.serve(async (req) => {
       );
       const payload = await response.json();
       if (!response.ok) {
+        console.warn("FCM delivery rejected", response.status, row.job);
         if (
           payload.error?.details?.some(
             (d: { errorCode?: string }) => d.errorCode === "UNREGISTERED",

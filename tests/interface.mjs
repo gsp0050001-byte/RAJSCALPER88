@@ -124,3 +124,76 @@ test("Group pricing parses exact paise and previews final prices", () => {
   for (const x of ["", "-1", "1.005", "1e5", "1,22", "1000000000"])
     assert.equal(paise(x), null);
 });
+
+test("Android notification registration, rotation, tap routing and logout", async () => {
+  const stored = new Map(),
+    calls = [],
+    opened = [];
+  let token = "first",
+    rotate,
+    tap;
+  const notifications = {
+    AndroidImportance: { HIGH: 4 },
+    setNotificationHandler() {},
+    setNotificationChannelAsync: async () => {},
+    getPermissionsAsync: async () => ({ granted: true }),
+    requestPermissionsAsync: async () => ({ granted: true }),
+    getDevicePushTokenAsync: async () => ({ data: token, type: "android" }),
+    addPushTokenListener(fn) {
+      rotate = fn;
+      return {
+        remove() {
+          rotate = null;
+        },
+      };
+    },
+    addNotificationResponseReceivedListener(fn) {
+      tap = fn;
+      return {
+        remove() {
+          tap = null;
+        },
+      };
+    },
+    getLastNotificationResponseAsync: async () => null,
+    clearLastNotificationResponseAsync: async () => {},
+  };
+  const db = {
+    from: () => db,
+    select: () => db,
+    eq: () => db,
+    single: async () => ({ data: { alerts: true } }),
+    rpc: (name, args) => calls.push([name, args.device, !!args.remove]),
+  };
+  const push = load("src/services/push.ts", {
+    "expo-notifications": notifications,
+    "expo-secure-store": {
+      getItemAsync: async (k) => stored.get(k),
+      setItemAsync: async (k, v) => stored.set(k, v),
+      deleteItemAsync: async (k) => stored.delete(k),
+    },
+    "./db": { db, result: async (x) => x },
+  });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const stop = push.observeNotifications("test", (id) => opened.push(id));
+  await tick();
+  token = "second";
+  rotate({ data: token, type: "android" });
+  await tick();
+  assert.equal(stored.get("push-device"), "second");
+  tap({
+    notification: {
+      request: { content: { data: { screen: "inbox", postId: "private" } } },
+    },
+  });
+  assert.deepEqual(opened, ["private"]);
+  stop();
+  await push.register(false);
+  assert.equal(stored.size, 0);
+  assert.deepEqual(calls, [
+    ["register_device", "first", false],
+    ["register_device", "first", true],
+    ["register_device", "second", false],
+    ["register_device", "second", true],
+  ]);
+});

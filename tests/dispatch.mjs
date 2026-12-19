@@ -13,7 +13,7 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
     },
   }).outputText;
   const env = { DISPATCH_SECRET: "a".repeat(64) };
-  let handle, message, completed, receipt;
+  let handle, message, completed, receipt, validation;
   const db = {
     rpc: async (name, args) => {
       if (name === "dispatch_authorized")
@@ -59,6 +59,7 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
       },
     }),
     fetch: async (_, opts) => {
+      validation = JSON.parse(opts.body).validate_only;
       message = JSON.parse(opts.body).message;
       return Response.json({ name: "accepted" });
     },
@@ -71,7 +72,13 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
   assert.equal((await handle(request("b".repeat(64)))).status, 403);
   assert.equal((await handle(request(env.DISPATCH_SECRET))).status, 503);
   env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ project_id: "rajscalper88" });
+  const probe = request(env.DISPATCH_SECRET);
+  probe.headers.set("x-dispatch-probe", "1");
+  assert.equal((await handle(probe)).status, 200);
+  assert.equal(validation, true);
+  assert.equal(completed, undefined);
   assert.equal((await handle(request(env.DISPATCH_SECRET))).status, 200);
+  assert.equal(validation, undefined);
   assert.equal(message.token, "native");
   assert.equal(JSON.parse(message.data.body).postId, "post");
   assert.equal(receipt.device, "device");
