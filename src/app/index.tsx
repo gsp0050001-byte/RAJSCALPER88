@@ -156,9 +156,9 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
   const [target, showTarget] = useState<any>(null);
   useEffect(() => {
     const stop = observeNotifications(uid, (postId) => {
+      showTarget(null);
       go("Notifications");
-      if (postId)
-        showTarget({ id: postId, post_id: postId, message: "Broadcast" });
+      if (postId) go("Notification details", postId);
       refresh();
     });
     const channel = db
@@ -271,7 +271,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
       <ScrollView
         style={{ flex: 1 }}
         ref={list}
-        key={page}
+        key={page === "Notification details" ? page + group : page}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           padding: 15,
@@ -285,6 +285,9 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         <T size={22} bold>
           {page}
         </T>
+        {page === "Notification details" && (
+          <PostDetails key={group} postId={group} close={back} />
+        )}
         {target && (
           <TargetNotice event={target} close={() => showTarget(null)} />
         )}
@@ -331,7 +334,10 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
                 <Card key={x.id}>
                   <T color={x.seen ? c.muted : c.green}>{x.message}</T>
                   {x.post_id && (
-                    <B label="View update" on={() => showTarget(x)} />
+                    <B
+                      label="View update"
+                      on={() => go("Notification details", x.post_id)}
+                    />
                   )}
                   <T size={12}>{new Date(x.created_at).toLocaleString()}</T>
                 </Card>
@@ -441,19 +447,6 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
 
 function TargetNotice({ event, close }: { event: any; close: () => void }) {
   const c = usePalette();
-  const q = useQuery({
-    queryKey: ["update", event.id],
-    queryFn: () =>
-      result(
-        db
-          .from("posts")
-          .select("title,body,signals(*),post_images(path)")
-          .eq("id", event.post_id)
-          .eq("deleted", false)
-          .single(),
-      ),
-  });
-  const s = q.data?.signals;
   const Modal = require("react-native").Modal;
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close}>
@@ -465,40 +458,82 @@ function TargetNotice({ event, close }: { event: any; close: () => void }) {
           justifyContent: "center",
         }}
       >
-        <Card>
-          <T size={21} bold color={c.green}>
-            {event.message}
-          </T>
-          {q.error ? (
-            <T>This post is no longer available.</T>
-          ) : (
-            q.data && (
-              <>
-                <T bold>{q.data.title}</T>
-                <T>{q.data.body}</T>
-                {s && (
-                  <>
-                    <T>
-                      {s.symbol} · {s.status}
-                    </T>
-                    <T>
-                      Entry {s.entry} · Stop {s.sl}
-                    </T>
-                    <T>
-                      Target 1 {s.target1} · Target 2 {s.target2}
-                    </T>
-                  </>
-                )}
-                {q.data.post_images?.[0] && (
-                  <Photo bucket="charts" path={q.data.post_images[0].path} />
-                )}
-              </>
-            )
-          )}
-          <B label="Close" primary on={close} />
-        </Card>
+        <PostDetails
+          postId={event.post_id}
+          message={event.message}
+          close={close}
+        />
       </ScrollView>
     </Modal>
   );
 }
 import { Photo } from "../components/ui";
+
+function PostDetails({
+  postId,
+  message,
+  close,
+}: {
+  postId: string;
+  message?: string;
+  close: () => void;
+}) {
+  const c = usePalette();
+  const q = useQuery({
+    queryKey: ["update", postId],
+    queryFn: () =>
+      result(
+        db
+          .from("posts")
+          .select("title,body,signals(*),post_images(path)")
+          .eq("id", postId)
+          .eq("deleted", false)
+          .single(),
+      ),
+  });
+  const s = q.data?.signals;
+  return (
+    <Card>
+      {message && (
+        <T size={21} bold color={c.green}>
+          {message}
+        </T>
+      )}
+      {q.isLoading && <T>Loading post…</T>}
+      {q.error ? (
+        <>
+          <T>
+            Unable to open this post. Check your connection and group access.
+          </T>
+          <B label="Retry" on={() => q.refetch()} />
+        </>
+      ) : (
+        q.data && (
+          <>
+            <T bold size={22} color={c.green}>
+              {q.data.title}
+            </T>
+            <T>{q.data.body}</T>
+            {s && (
+              <>
+                <T>
+                  {s.symbol} · {s.status}
+                </T>
+                <T>
+                  Entry {s.entry} · Stop {s.sl}
+                </T>
+                <T>
+                  Target 1 {s.target1} · Target 2 {s.target2}
+                </T>
+              </>
+            )}
+            {q.data.post_images?.[0] && (
+              <Photo bucket="charts" path={q.data.post_images[0].path} />
+            )}
+          </>
+        )
+      )}
+      <B label="Close" primary on={close} />
+    </Card>
+  );
+}

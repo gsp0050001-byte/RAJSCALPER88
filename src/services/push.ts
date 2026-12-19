@@ -48,15 +48,30 @@ export function observeNotifications(
     await register(true, ask);
   }
   const refresh = () => void sync(false).catch(() => {});
+  const handled = new Set<string>();
   const respond = (r: Notifications.NotificationResponse | null) => {
-    if (
-      !active ||
-      !r ||
-      r.notification.request.content.data?.screen !== "inbox"
-    )
-      return;
-    const id = r.notification.request.content.data.postId;
-    open(typeof id === "string" ? id : undefined);
+    if (!active || !r) return;
+    const request = r.notification.request;
+    const key = request.identifier;
+    if (key && handled.has(key)) return;
+    const trigger = request.trigger;
+    const native =
+      trigger && "remoteMessage" in trigger
+        ? trigger.remoteMessage?.data
+        : undefined;
+    let payload = request.content.data;
+    const body = payload?.body ?? native?.body;
+    if (typeof body === "string") {
+      try {
+        payload = { ...JSON.parse(body), ...payload };
+      } catch {
+        /* plain notification text */
+      }
+    }
+    if ((payload?.screen ?? native?.screen) !== "inbox") return;
+    const id = payload?.postId ?? native?.postId;
+    if (key) handled.add(key);
+    open(typeof id === "string" && id ? id : undefined);
     void Notifications.clearLastNotificationResponseAsync().catch(() => {});
   };
   const received =

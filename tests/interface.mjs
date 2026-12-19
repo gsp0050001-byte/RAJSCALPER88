@@ -186,7 +186,41 @@ test("Android notification registration, rotation, tap routing and logout", asyn
       request: { content: { data: { screen: "inbox", postId: "private" } } },
     },
   });
-  assert.deepEqual(opened, ["private"]);
+  const nested = {
+    notification: {
+      request: {
+        identifier: "retry",
+        content: {
+          data: {
+            body: JSON.stringify({ screen: "inbox", postId: "retry-post" }),
+          },
+        },
+      },
+    },
+  };
+  tap(nested);
+  tap(nested);
+  tap({
+    notification: {
+      request: {
+        identifier: "native",
+        content: { data: {} },
+        trigger: {
+          type: "push",
+          remoteMessage: { data: { screen: "inbox", postId: "native-post" } },
+        },
+      },
+    },
+  });
+  tap({
+    notification: {
+      request: {
+        identifier: "other",
+        content: { data: { screen: "other", postId: "ignore" } },
+      },
+    },
+  });
+  assert.deepEqual(opened, ["private", "retry-post", "native-post"]);
   stop();
   await push.register(false);
   assert.equal(stored.size, 0);
