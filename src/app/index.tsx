@@ -157,8 +157,19 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
   useEffect(() => {
     const stop = observeNotifications(uid, (postId) => {
       showTarget(null);
-      go("Notifications");
-      if (postId) go("Notification details", postId);
+      if (!postId) {
+        go("Notifications");
+        return;
+      }
+      setHistory((old) => {
+        const inboxIndex = old.findIndex((r) => r.page === "Notifications");
+        const base = inboxIndex < 0 ? old : old.slice(0, inboxIndex);
+        return [
+          ...base,
+          { page: "Notifications", group: "" },
+          { page: "Notification details", group: postId },
+        ];
+      });
       refresh();
     });
     const channel = db
@@ -492,6 +503,24 @@ function PostDetails({
       ),
   });
   const s = q.data?.signals;
+  const cache = useQueryClient();
+  const viewed = useRef(false);
+  function displayed() {
+    if (viewed.current || AppState.currentState !== "active") return;
+    viewed.current = true;
+    void db.auth.getSession().then(({ data }) => {
+      if (!data.session) return;
+      void db
+        .from("notifications")
+        .update({ seen: true })
+        .eq("user_id", data.session.user.id)
+        .eq("post_id", postId)
+        .eq("seen", false)
+        .then(({ error }) => {
+          if (!error) void cache.invalidateQueries({ queryKey: ["alerts"] });
+        });
+    });
+  }
   return (
     <Card>
       {message && (
@@ -510,10 +539,12 @@ function PostDetails({
       ) : (
         q.data && (
           <>
-            <T bold size={22} color={c.green}>
-              {q.data.title}
-            </T>
-            <T>{q.data.body}</T>
+            <View onLayout={displayed} style={{ gap: 12 }}>
+              <T bold size={22} color={c.green}>
+                {q.data.title}
+              </T>
+              <T>{q.data.body}</T>
+            </View>
             {s && (
               <>
                 <T>
