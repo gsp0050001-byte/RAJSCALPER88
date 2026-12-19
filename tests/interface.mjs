@@ -110,3 +110,17 @@ for (const mode of ["Light", "Dark"])
     }
     contrast("ink", "green", 4.5);
   });
+
+test("Group pricing parses exact paise and previews final prices", () => {
+  const { prices, paise } = load("src/services/pricing.ts", {});
+  assert.equal(paise("0.01"), 1);
+  assert.equal(paise("100.1"), 10010);
+  assert.equal(prices("100.00", "75").discount_percent, 25);
+  assert.equal(prices("3", "2").discount_percent, 33.33);
+  assert.equal(prices("100", "0").discount_percent, 100);
+  assert.equal(prices("0", "0").discount_percent, 0);
+  assert.equal(prices("100", "").discount_price, null);
+  assert.throws(() => prices("10", "10.01"), /exceed/);
+  for (const x of ["", "-1", "1.005", "1e5", "1,22", "1000000000"])
+    assert.equal(paise(x), null);
+});

@@ -1,3 +1,4 @@
+import { countLabel, useCatalog } from "./groups";
 import { Levels, Chips } from "../components/trading";
 import { useLayer } from "../hooks/navigation";
 import { useState, useEffect } from "react";
@@ -38,7 +39,18 @@ export function Feed({
 }) {
   const c = usePalette(),
     [status, pick] = useState("");
-  const groups = useRows("list_groups");
+  const groups = useCatalog();
+  useEffect(() => {
+    if (
+      group &&
+      !groups.loading &&
+      !groups.failed &&
+      !groups.rows.some(
+        (g) => g.id === group && g.enabled && (g.member || admin),
+      )
+    )
+      filter("");
+  }, [admin, group, groups.rows, groups.failed, groups.loading, filter]);
   const settings = useRows("app_settings");
   const q = useRows(
     "posts",
@@ -62,13 +74,13 @@ export function Feed({
     <>
       <Chips
         items={[
-          "All",
-          ...groups.rows.filter((g) => g.member || admin).map((g) => g.name),
+          { id: "", label: "All" },
+          ...groups.rows
+            .filter((g) => g.enabled && (g.member || admin))
+            .map((g) => ({ id: g.id, label: g.name })),
         ]}
-        value={groups.rows.find((g) => g.id === group)?.name || "All"}
-        on={(name) =>
-          filter(groups.rows.find((g) => g.name === name)?.id || "")
-        }
+        value={group}
+        on={filter}
       />
       {field("search", "Search setups and updates")}
       {signal && (
@@ -353,9 +365,16 @@ export function Composer({
     [image, attach] = useState(""),
     [sell, side] = useState(false);
   const c = usePalette();
-  const { rows, run, state } = useRows("groups");
+  const { rows, run, state } = useCatalog();
   const [audience, pick] = useState("Groups"),
-    [selected, choose] = useState<Recipient[]>([]);
+    [picked, choose] = useState<Recipient[]>([]);
+  const selected: Recipient[] =
+    audience === "Groups"
+      ? picked.map((item) => rows.find((g) => g.id === item.id) ?? item)
+      : picked;
+  const unavailable =
+    audience === "Groups" &&
+    selected.some((item) => !rows.some((g) => g.id === item.id && g.enabled));
   const [search, find] = useState("");
   const [comments, allowComments] = useState(true),
     [reactions, allowReactions] = useState(true),
@@ -375,7 +394,9 @@ export function Composer({
   const everyone = audience === "Everyone";
   const summary = everyone
     ? "all members"
-    : selected.length + " " + (selected.length===1 ? audience.slice(0,-1) : audience).toLowerCase();
+    : selected.length +
+      " " +
+      (selected.length === 1 ? audience.slice(0, -1) : audience).toLowerCase();
   async function send() {
     if (uploading) throw Error("Wait for the chart to finish uploading.");
     const title = v.title?.trim(),
@@ -383,6 +404,7 @@ export function Composer({
     if (!title || title.length > 160)
       throw Error("Enter a title of up to 160 characters.");
     if (!signal && !body) throw Error("Enter a message.");
+    if (unavailable) throw Error("Remove unavailable groups before sending.");
     if (!everyone && !selected.length)
       throw Error("Select at least one recipient.");
     if (signal) {
@@ -407,7 +429,7 @@ export function Composer({
       if (v.entry_high && +v.entry_high < +v.entry)
         throw Error("Entry high cannot be below the entry price.");
     }
-    const ids = selected.map((x) => x.id);
+    const ids = Array.from(new Set(selected.map((x) => x.id)));
     await confirmAction(
       "Send “" +
         title +
@@ -531,9 +553,7 @@ export function Composer({
           description={
             everyone
               ? "Every enabled account can see this post."
-              : "Choose " +
-                audience.toLowerCase() +
-                " to receive this post."
+              : "Choose " + audience.toLowerCase() + " to receive this post."
           }
         />
         <Row>
@@ -555,11 +575,23 @@ export function Composer({
         {!everyone && (
           <>
             <T bold>{selected.length} selected</T>
+            {unavailable && (
+              <T color={c.red}>
+                A selected group is unavailable. Remove it before sending.
+              </T>
+            )}
             <Row>
               {selected.map((r) => (
                 <B
                   key={r.id}
-                  label={"× " + (r.email || r.phone || r.name)}
+                  label={
+                    "× " +
+                    (r.email || r.phone || r.name) +
+                    (audience === "Groups" &&
+                    !rows.some((g) => g.id === r.id && g.enabled)
+                      ? " · Unavailable"
+                      : "")
+                  }
                   on={() => toggle(r)}
                 />
               ))}
@@ -574,7 +606,7 @@ export function Composer({
               {available.map((g) => (
                 <B
                   key={g.id}
-                  label={g.name}
+                  label={g.name + " · " + countLabel(g)}
                   primary={selected.some((x) => x.id === g.id)}
                   on={() => toggle(g)}
                 />

@@ -235,6 +235,139 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       0,
     );
     await login(admin);
+    const revisionBefore = await value("select revision from group_changes");
+    const catalogId = await value(
+      "insert into groups(name,original_price,discount_price,description) values ('Research desk',125050,100040,'Initial') returning id",
+    );
+    const base = await value(
+      "select group_id from plan_groups where plan_id in (select id from plans where free) limit 1",
+    );
+    const paymentsBefore = await value("select count(*) from payment_requests");
+    await run(
+      `insert into plan_groups(group_id,plan_id) select '${catalogId}',id from plans where free`,
+    );
+    assert.equal(
+      Number(
+        await value(
+          `select discount_percent from group_catalog() where id='${catalogId}'`,
+        ),
+      ),
+      20,
+    );
+    await assert.rejects(
+      run(
+        `update groups set discount_price=original_price+1 where id='${catalogId}'`,
+      ),
+      /group_offer/,
+    );
+    await assert.rejects(
+      run(
+        "insert into groups(name,original_price) values(' research DESK ',1)",
+      ),
+      /unique/,
+    );
+    await assert.rejects(
+      run("insert into groups(name,original_price) values(' ',1)"),
+      /group_name_valid/,
+    );
+    await assert.rejects(
+      run("insert into groups(name,original_price) values('Invalid',-1)"),
+      /group_amount/,
+    );
+    await run(
+      `update groups set name='Renamed desk', original_price=10000,discount_price=7500,description='Updated' where id='${catalogId}'`,
+    );
+    assert.equal(
+      await value(
+        `select member_count from group_catalog() where id='${catalogId}'`,
+      ),
+      await value(`select count(*) from member_list('${catalogId}')`),
+    );
+    assert.equal(
+      await value(
+        `select revision from group_catalog() where id='${catalogId}'`,
+      ),
+      2,
+    );
+    const broadcast = `select send_broadcast('Groups','{}','{"title":"Update","body":"For both"}',array['${base}','${catalogId}']::uuid[],'',false)`;
+    assert.ok(
+      (await value("select revision from group_changes")) > revisionBefore,
+    );
+    await run(
+      `insert into group_members(user_id,group_id,allowed) values ('${other}','${base}',false),('${other}','${catalogId}',false)`,
+    );
+    const sent = await value(broadcast);
+    await login(other);
+    assert.equal(
+      await value(`select count(*) from posts where id='${sent}'`),
+      0,
+    );
+    assert.equal(
+      await value(`select count(*) from notifications where post_id='${sent}'`),
+      0,
+    );
+    await assert.rejects(
+      run("update group_changes set revision=1"),
+      /permission denied/,
+    );
+    await login(admin);
+    await run(
+      `update groups set name='Stale client' where id='${catalogId}' and revision=1`,
+    );
+    assert.equal(
+      await value(`select name from groups where id='${catalogId}'`),
+      "Renamed desk",
+    );
+    await login(user);
+    assert.equal(
+      await value(
+        `select count(*) from group_catalog() where id='${catalogId}' and member and name='Renamed desk' and discount_percent=25 and description='Updated' and member_count is null`,
+      ),
+      1,
+    );
+    assert.equal(
+      await value(`select count(*) from notifications where post_id='${sent}'`),
+      1,
+    );
+    assert.equal(
+      await value(`select count(*) from posts where id='${sent}'`),
+      1,
+    );
+    await assert.rejects(
+      run("insert into groups(name,original_price) values('Unauthorized',100)"),
+      /row-level security/,
+    );
+    await run(`update groups set enabled=false where id='${catalogId}'`);
+    assert.equal(
+      await value(`select enabled from groups where id='${catalogId}'`),
+      true,
+    );
+    await login(admin);
+    await run(`update groups set enabled=false where id='${catalogId}'`);
+    await assert.rejects(run(broadcast), /unavailable/);
+    await login(user);
+    assert.equal(
+      await value(
+        `select count(*) from group_catalog() where id='${catalogId}'`,
+      ),
+      0,
+    );
+    await login(admin);
+    await run(
+      `update groups set enabled=true,discount_price=0 where id='${catalogId}'`,
+    );
+    assert.equal(
+      await value("select count(*) from payment_requests"),
+      paymentsBefore,
+    );
+    await login(user);
+    assert.equal(
+      await value(
+        `select member from group_catalog() where id='${catalogId}' and discount_percent=100`,
+      ),
+      true,
+    );
+    await login(admin);
     const quiet = await value(
       `select send_broadcast('Everyone','{}','{"title":"Quiet","body":"For everyone","notify":false}','{}','',false)`,
     );

@@ -6,14 +6,14 @@
     "platforms": [
       "android"
     ],
-    "version": "0.5.0",
+    "version": "0.6.0",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.rajscalper88.android",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "versionCode": 7
+      "versionCode": 8
     },
     "plugins": [
       "expo-router",

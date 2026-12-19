@@ -21,9 +21,9 @@ const tour = [
     items: ["Scalping", "Intraday", "Swing trading"],
   },
   {
-    title: "Choose a market",
-    copy: "Select a group to explore. Membership controls live access.",
-    items: ["VIP Scalpers", "BankNifty Intraday", "Gold Swing"],
+    title: "Explore groups",
+    copy: "After signing in, open Groups to see current prices and membership access. Your plan determines which groups you can enter.",
+    items: [],
   },
   {
     title: "Make it yours",
@@ -37,8 +37,7 @@ export function Login() {
     theme = usePrefs();
   const [page, go] = useState<Page>("login"),
     [step, jump] = useState(0),
-    [style, select] = useState("Scalping"),
-    [group, choose] = useState("VIP Scalpers");
+    [style, select] = useState("Scalping");
   const [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -113,7 +112,7 @@ export function Login() {
     const { data, error } = reg
       ? await db.auth.signUp({
           ...credentials,
-          options: { data: { display_name: name.trim(), style, group } },
+          options: { data: { display_name: name.trim(), style } },
         })
       : await db.auth.signInWithPassword(credentials);
     if (error) return warn(error.message);
@@ -188,7 +187,7 @@ export function Login() {
       />
     </View>
   );
-  const selected = [style, group, theme.mode][step],
+  const selected = [style, "", theme.mode][step],
     current = tour[step];
   const title = (s: string) => (
     <Text
@@ -282,9 +281,7 @@ export function Login() {
                 key={x}
                 label={(selected === x ? "✓  " : "") + x}
                 primary={selected === x}
-                on={() =>
-                  step === 0 ? select(x) : step === 1 ? choose(x) : theme.set(x)
-                }
+                on={() => (step === 0 ? select(x) : theme.set(x))}
               />
             ))}
             <B
@@ -417,7 +414,7 @@ export function Login() {
                   }
                 >
                   <T color={c.muted} size={13}>
-                    Login help · v0.5.0
+                    Login help · v0.6.0
                   </T>
                 </Pressable>
               </View>

@@ -1,3 +1,4 @@
+import { useCatalog } from "./groups";
 import { useLayer } from "../hooks/navigation";
 import { useState } from "react";
 import {
@@ -19,7 +20,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
       "plans",
       "*,plan_options(*),plan_groups(*)",
     ),
-    groups = useRows("groups"),
+    groups = useCatalog(),
     settings = useRows("app_settings").rows[0];
   const { v, set, field } = useFields(),
     [opt, choose] = useState<any>(),
@@ -215,7 +216,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
                   return (
                     <B
                       key={g.id}
-                      label={g.name}
+                      label={g.name + (g.enabled ? "" : " · Inactive")}
                       primary={!!link}
                       on={() =>
                         confirmAction("Change access to " + g.name + "?", () =>
@@ -328,13 +329,10 @@ export function Payments({
     </>
   );
 }
-export function Settings({ uid }: { uid: string }) {
+export function Settings({ uid, manage }: { uid: string; manage: () => void }) {
   const { rows, state, run } = useRows("app_settings"),
-    s = rows[0],
-    groups = useRows("groups");
+    s = rows[0];
   const { v, set } = useFields();
-  const [expanded, open] = useState("");
-  useLayer(!!expanded, () => open(""));
   if (!s) return state;
   const save = async (patch: Record<string, unknown>) => {
     await run(
@@ -354,19 +352,16 @@ export function Settings({ uid }: { uid: string }) {
       on={(x) => set((old) => ({ ...old, [key]: x }))}
     />
   );
-  const name = (key: string) => {
-    const n = v[key]?.trim();
-    if (!n) throw Error("Enter a group name.");
-    if (
-      groups.rows.some(
-        (g) => g.id !== key && g.name.toLowerCase() === n.toLowerCase(),
-      )
-    )
-      throw Error("Choose a different group name.");
-    return n;
-  };
   return (
     <>
+      <Card>
+        <Section
+          icon="people-outline"
+          title="Group management"
+          description="Create groups, update prices and manage visibility."
+        />
+        <B label="Manage groups" primary on={manage} />
+      </Card>
       <Card>
         <Section
           icon="card-outline"
@@ -418,90 +413,6 @@ export function Settings({ uid }: { uid: string }) {
           on={() => save({ comments_enabled: !s.comments_enabled })}
         />
       </Card>
-      <Card>
-        <Section
-          icon="people-outline"
-          title="Groups"
-          description="Manage visibility and access. Plans determine membership."
-        />
-        {input("group", "New group name")}
-        <B
-          label="Add group"
-          primary
-          on={async () => {
-            await run(db.from("groups").insert({ name: name("group") }));
-            set((old) => ({ ...old, group: "" }));
-          }}
-        />
-        {groups.state}
-        {groups.rows.map((g) => (
-          <GroupItem
-            key={g.id}
-            group={g}
-            active={expanded === g.id}
-            toggle={() => open(expanded === g.id ? "" : g.id)}
-            run={run}
-          />
-        ))}
-        {groups.more}
-      </Card>
     </>
-  );
-}
-function GroupItem({
-  group: g,
-  active,
-  toggle,
-  run,
-}: {
-  group: any;
-  active: boolean;
-  toggle: () => void;
-  run: (q: PromiseLike<any>) => Promise<any>;
-}) {
-  const [name, change] = useState(g.name as string);
-  const c = usePalette();
-  const update = (patch: Record<string, unknown>) =>
-    run(db.from("groups").update(patch).eq("id", g.id).select("id").single());
-  return (
-    <Card>
-      <Row>
-        <T bold>{g.name}</T>
-        <T size={13} color={g.enabled ? c.green : c.muted}>
-          {g.enabled ? (g.visible ? "Visible" : "Hidden") : "Disabled"}
-        </T>
-      </Row>
-      <B label={active ? "Close group settings" : "Manage group"} on={toggle} />
-      {active && (
-        <>
-          <Field label="Group name" value={name} on={change} />
-          <B
-            label="Rename"
-            on={() => {
-              if (!name.trim()) throw Error("Enter a group name.");
-              return update({ name: name.trim() });
-            }}
-          />
-          <Toggle
-            label="Enable access"
-            value={g.enabled}
-            on={() => update({ enabled: !g.enabled })}
-          />
-          <Toggle
-            label="List for nonmembers"
-            value={g.visible}
-            on={() => update({ visible: !g.visible })}
-          />
-          <B
-            label="Delete unused group"
-            on={() =>
-              confirmAction("Delete " + g.name + "?", () =>
-                run(db.from("groups").delete().eq("id", g.id)),
-              )
-            }
-          />
-        </>
-      )}
-    </Card>
   );
 }

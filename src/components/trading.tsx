@@ -50,7 +50,7 @@ export function Chips({
   value,
   on,
 }: {
-  items: string[];
+  items: (string | { id: string; label: string })[];
   value: string;
   on: (s: string) => void;
 }) {
@@ -61,27 +61,34 @@ export function Chips({
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ gap: 7, paddingVertical: 3 }}
     >
-      {items.map((x) => (
-        <Pressable
-          key={x}
-          accessibilityRole="button"
-          accessibilityState={{ selected: x === value }}
-          onPress={() => on(x)}
-          style={{
-            paddingHorizontal: 13,
-            justifyContent: "center",
-            minHeight: 44,
-            borderRadius: 19,
-            backgroundColor: x === value ? c.green : c.card,
-            borderWidth: 1,
-            borderColor: x === value ? c.green : c.line,
-          }}
-        >
-          <T size={13} bold={x === value} color={x === value ? c.ink : c.text}>
-            {x}
-          </T>
-        </Pressable>
-      ))}
+      {items.map((item) => {
+        const x = typeof item === "string" ? item : item.id;
+        return (
+          <Pressable
+            key={x}
+            accessibilityRole="button"
+            accessibilityState={{ selected: x === value }}
+            onPress={() => on(x)}
+            style={{
+              paddingHorizontal: 13,
+              justifyContent: "center",
+              minHeight: 44,
+              borderRadius: 19,
+              backgroundColor: x === value ? c.green : c.card,
+              borderWidth: 1,
+              borderColor: x === value ? c.green : c.line,
+            }}
+          >
+            <T
+              size={13}
+              bold={x === value}
+              color={x === value ? c.ink : c.text}
+            >
+              {typeof item === "string" ? item : item.label}
+            </T>
+          </Pressable>
+        );
+      })}
     </ScrollView>
   );
 }

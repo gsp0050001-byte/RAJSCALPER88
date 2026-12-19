@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { Price, useCatalog } from "./groups";
 import { useLayer } from "../hooks/navigation";
 import { Badge, Metrics } from "../components/trading";
 import { register } from "../services/push";
@@ -7,55 +9,71 @@ import { B, T, Card, Row, Photo } from "../components/ui";
 import { db, upload } from "../services/db";
 import { useFields, useRows, cash, confirmAction } from "../hooks/data";
 export function Groups({ open }: { open: (id: string) => void }) {
-  const { rows, state } = useRows("list_groups");
+  const { rows, state } = useCatalog();
   const { v: query, field: input } = useFields();
-  const [members, show] = useState<string[] | null>(null);
-  useLayer(!!members, () => show(null));
+  const [members, show] = useState("");
+  const roster = useQuery({
+    queryKey: ["group_roster", members],
+    enabled: !!members && rows.some((g) => g.id === members && g.member),
+    queryFn: async () =>
+      (await result(db.rpc("member_list", { g: members }))) as {
+        name: string;
+      }[],
+    refetchInterval: 20000,
+  });
+  useEffect(() => {
+    if (members && !rows.some((g) => g.id === members && g.member)) show("");
+  }, [rows, members]);
+  useLayer(!!members, () => show(""));
+  const matching = rows.filter(
+    (g) =>
+      g.enabled &&
+      (g.name + " " + g.description)
+        .toLowerCase()
+        .includes(query.groups?.trim().toLowerCase() || ""),
+  );
   return (
     <>
-      {members && (
-        <Card>
-          <T bold>Group members</T>
-          <T>{members.join(", ") || "No members yet"}</T>
-          <B label="Close" on={() => show(null)} />
-        </Card>
-      )}
       {state}
       {input("groups", "Search groups")}
-      {rows
-        .filter((g) =>
-          g.name.toLowerCase().includes(query.groups?.toLowerCase() || ""),
-        )
-        .map((g) => (
-          <Card key={g.id}>
-            <Row>
-              <T bold size={17}>
-                {g.name}
-              </T>
-              <Badge
-                label={g.member ? "Joined" : "Locked"}
-                tone={g.member ? "green" : "gold"}
+      {!state && !matching.length && <T>No matching groups</T>}
+      {matching.map((g) => (
+        <Card key={g.id}>
+          <Row>
+            <T bold size={17}>
+              {g.name}
+            </T>
+            <Badge
+              label={g.member ? "Joined" : "Locked"}
+              tone={g.member ? "green" : "gold"}
+            />
+          </Row>
+          {!!g.description && <T>{g.description}</T>}
+          <Price group={g} />
+          {g.member ? (
+            <>
+              <B
+                label={members === g.id ? "Close members" : "Members"}
+                on={() => show(members === g.id ? "" : g.id)}
               />
-            </Row>
-            {g.member ? (
-              <>
-                <B
-                  label="Members"
-                  on={async () =>
-                    show(
-                      (await result(db.rpc("member_list", { g: g.id }))).map(
-                        (m: any) => m.name,
-                      ),
-                    )
-                  }
-                />
-                <B primary label="Enter group" on={() => open(g.id)} />
-              </>
-            ) : (
-              <T>Requires an eligible membership</T>
-            )}
-          </Card>
-        ))}
+              {members === g.id &&
+                (roster.error ? (
+                  <B label="Retry member list" on={() => roster.refetch()} />
+                ) : (
+                  <T>
+                    {roster.isLoading
+                      ? "Loading…"
+                      : roster.data?.map((m) => m.name).join(", ") ||
+                        "No members yet"}
+                  </T>
+                ))}
+              <B primary label="Enter group" on={() => open(g.id)} />
+            </>
+          ) : (
+            <T>Requires an eligible membership</T>
+          )}
+        </Card>
+      ))}
     </>
   );
 }
@@ -64,7 +82,7 @@ export function Profile({ uid }: { uid: string }) {
     user = rows[0],
     { v, field } = useFields(),
     terms = useRows("subscriptions", "*,plan_options(plans(name))"),
-    groups = useRows("list_groups");
+    groups = useCatalog();
   if (!user) return state;
   const save = (values: any) =>
     run(db.from("profiles").update(values).eq("id", uid));
@@ -143,7 +161,7 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
       account_filter: status,
       plan_filter: tierFilter || null,
     }),
-    groupList = useRows("groups"),
+    groupList = useCatalog(),
     tiers = useRows("plans"),
     options = useRows("plan_options", "*,plans(name)"),
     payments = useRows("payment_requests");
@@ -175,7 +193,7 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
           <B
             key={g.id}
             primary={g.id === group}
-            label={g.name}
+            label={g.name + (g.enabled ? "" : " · Inactive")}
             on={() => filter(group === g.id ? "" : g.id)}
           />
         ))}

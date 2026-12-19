@@ -13,9 +13,7 @@ export function useRows(
     queryKey: [table, select, filters],
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
-      const rpc = ["list_groups", "dashboard", "search_members"].includes(
-        table,
-      );
+      const rpc = ["dashboard", "search_members"].includes(table);
       let request = rpc
         ? db.rpc(table, filters)
         : db.from(table).select(select);

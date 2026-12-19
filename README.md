@@ -19,7 +19,7 @@ Android requires both Supabase public environment variables. Restart Metro after
 ## Set up staging
 
 1. Create a dedicated staging Supabase project. Configure email confirmation, the confirmation landing URL and SMTP delivery before launch. Never put private credentials in EXPO_PUBLIC variables.
-2. Install the Supabase CLI. Run supabase login and supabase link --project-ref PROJECT_REF. Review supabase db push --dry-run then run supabase db push --include-seed on the empty staging project. The migrations expect Supabase Auth and Storage. Seed data only connects Free Community to the Free plan. Every enabled account inherits that access.
+2. Install the Supabase CLI. Run supabase login and supabase link --project-ref PROJECT_REF. Review supabase db push --dry-run then run supabase db push --include-seed on the empty staging project. The migrations expect Supabase Auth and Storage. Review the existing plan mappings after migration. Re-running the seed does not recreate groups after an admin renames them.
 3. Copy .env.example to .env. Supply the project URL and publishable key. Register and verify the first operator by email. Check the Auth user UUID in the project console. In the SQL editor, promote only that verified account using the following statement with its UUID substituted.
 
 ```sql
@@ -51,17 +51,27 @@ Install preview APKs only on test devices. Use the signed production AAB for Pla
 
 The local Node test starts PGlite with minimal Auth and Storage fixtures. It exercises real SQL policies and transactions. It does not simulate Supabase REST, JWT issuance, image decoding, network races or Android. Run staging integration and device tests before accepting any payments.
 
-- Core flows include phone OTP, database role checks, post and signal publishing, group targeting, reactions, flat comments, manual approval, subscriptions, server analytics and notifications.
+- Core flows include email and password sign-in, database role checks, post and signal publishing, group targeting, reactions, flat comments, manual approval, subscriptions, server analytics and notifications.
 - Optional email recovery, full media moderation, per-device receipts and advanced alert presentation need further work.
 - Feed, payment history and admin directory use 50-row pages. The admin directory applies search and filters before pagination. Deploy migration 20261218000800 before updating the app. Feed search filters loaded pages. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
 - For rollback, keep a database backup before each migration. Restore to staging first and verify payment history. Release a tested forward fix or restore the prior app build with a compatible schema. Avoid resetting a live database.
 
 ## Version 0.2 member access
 
-The native launch mark leads into separate login and registration forms. Start guided setup to choose a trading style, group and theme. These choices never grant paid access. Configured builds use Supabase phone verification. The profile trigger imports only a display name from signup metadata. Apply all migrations in timestamp order.
+The native launch mark leads into separate login and registration forms. Start guided setup to choose a trading style and theme, then browse the live group catalog after login. These choices never grant paid access. Configured builds use Supabase email confirmation. The profile trigger imports only a display name from signup metadata. Apply all migrations in timestamp order.
 
 For a standalone responsive design preview, open web/index.html in a browser. It runs without external services. Select Get started to try the three-step wizard or use Explore demo workspace. Practice verification accepts any 10 digits followed by 246810, only in the isolated demo. The web preview does not create accounts, send SMS or access the backend.
 
 ## Android 0.4
 
 Only verified sessions can open dashboards. Assign the first administrator by verified Auth UUID in the database. Configure payment details, plans and group mappings before taking payments. Pending payments alert administrators. The Android app has no practice login or role switch.
+
+## Group management in Android 0.6
+
+Admins can open **Manage groups** on Dashboard or Settings. Create a group, enter prices in rupees and set its visibility. The discount price is the final amount. Leave it blank for no offer. Existing groups keep an unpublished price until it is set. Plan checkout amounts, transaction records and subscription terms are independent of group display prices.
+
+Link the group to the intended plans in **Plans Setup → Included groups**. A new group starts with no access mappings. Deactivation pauses access and broadcasts while preserving mappings. Turning off listing hides an active group from nonmembers. An inactive unused group can be deleted only when no linked records reference it.
+
+**New broadcast → Groups** uses the same catalog. Counts are eligible enabled accounts per group. A person eligible through several target groups receives one feed item and one inbox entry when notifications are enabled. Realtime refreshes the catalog on changes, with a 20-second polling fallback for active screens. Updates from stale editors are rejected.
+
+Apply the group_catalog migration before distributing 0.6. Use 0.6 for group creation because earlier clients do not supply the required original price.

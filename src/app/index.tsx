@@ -1,8 +1,9 @@
+import { GroupManagement } from "../features/groups";
 import { Brand, Navigation } from "../components/trading";
 import { Login } from "../features/access";
 import { register, observeNotifications } from "../services/push";
 import { useScreenBack } from "../hooks/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ScrollView,
   View,
@@ -130,6 +131,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
   const back = useScreenBack(history.length === 1, page + group, () =>
     setHistory((old) => (old.length > 1 ? old.slice(0, -1) : old)),
   );
+  const list = useRef<ScrollView>(null);
   const [height, resize] = useState(0);
   useEffect(() => {
     const show = Keyboard.addListener("keyboardDidShow", (e) =>
@@ -172,6 +174,22 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
           if (event.eventType === "INSERT" && row.message?.includes("Target"))
             showTarget(row);
           refresh();
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "group_changes" },
+        () => {
+          for (const key of [
+            "group_catalog",
+            "search_members",
+            "plans",
+            "posts",
+            "update",
+            "subscriptions",
+            "group_roster",
+          ])
+            void cache.invalidateQueries({ queryKey: [key] });
         },
       )
       .subscribe();
@@ -248,6 +266,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
       </View>
       <ScrollView
         style={{ flex: 1 }}
+        ref={list}
         key={page}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
@@ -359,6 +378,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         {page === "Dashboard" && (
           <>
             <Admin dashboard />
+            <B label="Manage groups" on={() => go("Group management")} />
             <B
               primary
               label="＋ New broadcast"
@@ -366,6 +386,12 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
             />
             <Payments admin uid={uid} />
           </>
+        )}
+        {admin && page === "Group management" && (
+          <GroupManagement
+            top={() => list.current?.scrollTo({ y: 0, animated: false })}
+            plans={() => go("Plans Setup")}
+          />
         )}
         {page === "Users" && <Admin />}
         {page.startsWith("Plans") && <Plans uid={uid} admin={admin} />}
@@ -380,7 +406,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         {page === "Settings" && (
           <>
             {prefs}
-            <Settings uid={uid} />
+            <Settings uid={uid} manage={() => go("Group management")} />
             <Card>
               <Section
                 icon="person-circle-outline"
