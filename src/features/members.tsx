@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useCatalog } from "./groups";
 import { useLayer } from "../hooks/navigation";
 import { Badge, Metrics } from "../components/trading";
-import { register } from "../services/push";
+import { View, Linking, Image } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { Section, usePalette, dialog } from "../components/ui";
+import { register, registrationStatus } from "../services/push";
 import { result } from "../services/db";
 import { useEffect, useState } from "react";
 import { B, T, Card, Row, Photo } from "../components/ui";
@@ -92,70 +95,313 @@ export function Groups({
     </>
   );
 }
-export function Profile({ uid }: { uid: string }) {
-  const { rows, state, run } = useRows("profiles"),
-    user = rows[0],
-    { v, field } = useFields(),
-    terms = useRows("subscriptions", "*,plan_options(title,groups(name))"),
-    groups = useCatalog();
-  if (!user) return state;
+export function Profile({
+  uid,
+  plans,
+  open,
+}: {
+  uid: string;
+  plans: (id?: string) => void;
+  open: (id: string) => void;
+}) {
+  const c = usePalette(),
+    profiles = useRows("profiles"),
+    user = profiles.rows.find((p) => p.id === uid),
+    terms = useRows(
+      "subscriptions",
+      "*,plan_options(title,group_id,groups(name))",
+    ),
+    groups = useCatalog(),
+    [editing, edit] = useState(false),
+    { field, v, set } = useFields();
+  useLayer(editing, () => edit(false));
+  const status = useQuery({
+    queryKey: ["device-status", uid],
+    queryFn: registrationStatus,
+    refetchInterval: 20000,
+  });
+  const avatar = useQuery({
+    queryKey: ["portrait", uid, user?.avatar],
+    enabled: !!user?.avatar,
+    queryFn: async () =>
+      (
+        await result(
+          db.storage.from("avatars").createSignedUrl(user.avatar, 600),
+        )
+      ).signedUrl,
+    refetchInterval: 480000,
+  });
+  if (!user) return profiles.state;
   const save = (values: any) =>
-    run(db.from("profiles").update(values).eq("id", uid));
+    profiles.run(db.from("profiles").update(values).eq("id", uid));
+  const joined = groups.rows.filter((g) => g.member),
+    subscriptions = terms.rows.filter((t) => t.user_id === uid && !t.ended);
+  const now = Date.now();
+  const active = subscriptions.filter(
+    (t) =>
+      Date.parse(t.starts) <= now &&
+      (!t.expires || Date.parse(t.expires) > now),
+  );
+  const ready = status.data?.allowed && user.alerts && status.data?.registered;
   return (
-    <Card>
-      {user.avatar && <Photo bucket="avatars" path={user.avatar} />}
-      <T size={20} bold>
-        {user.name}
-      </T>
-      <T>
-        {user.phone} {user.email}
-      </T>
-      <T>
-        Groups ·{" "}
-        {groups.rows
-          .filter((g) => g.member)
-          .map((g) => g.name)
-          .join(", ")}
-      </T>
-      {terms.rows
-        .filter((t) => !t.ended)
-        .map((t) => (
-          <T key={t.id}>
-            {t.plan_options?.groups?.name} · {t.plan_options?.title} ·{" "}
-            {new Date(t.starts).toLocaleDateString()} –{" "}
-            {t.expires ? new Date(t.expires).toLocaleDateString() : "Lifetime"}
-          </T>
+    <>
+      <Card>
+        <Row>
+          {user.avatar && avatar.data ? (
+            <Image
+              accessibilityLabel="Profile photo"
+              source={{ uri: avatar.data }}
+              style={{
+                height: 74,
+                width: 74,
+                borderRadius: 37,
+                borderColor: c.green,
+                borderWidth: 2,
+              }}
+            />
+          ) : (
+            <View
+              style={{
+                height: 70,
+                width: 70,
+                borderRadius: 35,
+                backgroundColor: c.green,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <T bold size={24} color={c.ink}>
+                {user.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((x: string) => x[0])
+                  .join("")
+                  .toUpperCase()}
+              </T>
+            </View>
+          )}
+          <View style={{ flex: 1, gap: 2 }}>
+            <T bold size={23}>
+              {user.name}
+            </T>
+            <T color={c.muted} size={14}>
+              {user.email}
+            </T>
+            {!!user.phone && <T color={c.muted}>{user.phone}</T>}
+          </View>
+        </Row>
+        <View style={{ flexDirection: "row", gap: 12 }}>
+          {[
+            [joined.length, "Active groups"],
+            [active.length, "Active plans"],
+          ].map(([n, label]) => (
+            <View
+              key={label}
+              style={{
+                flex: 1,
+                borderRadius: 14,
+                backgroundColor: c.bg,
+                padding: 12,
+              }}
+            >
+              <T size={22} bold color={c.green}>
+                {n}
+              </T>
+              <T size={13} color={c.muted}>
+                {label}
+              </T>
+            </View>
+          ))}
+        </View>
+        {editing ? (
+          <>
+            {field("name", "Full name")}
+            <B
+              label="Change photo"
+              on={async () => {
+                const path = await upload("avatars", uid);
+                if (path) await save({ avatar: path });
+              }}
+            />
+            <B
+              primary
+              label="Save profile"
+              on={async () => {
+                const name = v.name?.trim();
+                if (!name || name.length > 80)
+                  throw Error("Enter a name up to 80 characters.");
+                await save({ name });
+                edit(false);
+              }}
+            />
+            <B label="Cancel" on={() => edit(false)} />
+          </>
+        ) : (
+          <B
+            label="Edit profile"
+            on={() => {
+              set({ name: user.name });
+              edit(true);
+            }}
+          />
+        )}
+      </Card>
+      <Card>
+        <Section
+          icon="people-outline"
+          title="My groups"
+          description="Open a group to see its latest posts."
+        />
+        {groups.state ||
+          (!joined.length && <T color={c.muted}>No active groups</T>)}
+        {joined.map((g) => (
+          <B key={g.id} label={g.name + "   ›"} on={() => open(g.id)} />
         ))}
-      {field("name", "Display name")}
-      <B
-        label="Save name"
-        on={() => {
-          if (!v.name?.trim()) throw Error("Enter a display name.");
-          return save({ name: v.name.trim() });
-        }}
-      />
-      <B
-        label="Change avatar"
-        on={async () => {
-          const avatar = await upload("avatars", uid);
-          if (avatar) await save({ avatar });
-        }}
-      />
-      <B
-        label="Register this phone for alerts"
-        on={async () => {
-          await register(true);
-          await save({ alerts: true });
-        }}
-      />
-      <B
-        label={"Alerts " + (user.alerts ? "on" : "off")}
-        on={async () => {
-          await register(!user.alerts);
-          await save({ alerts: !user.alerts });
-        }}
-      />
-    </Card>
+      </Card>
+      <Card>
+        <Section
+          icon="calendar-outline"
+          title="Subscriptions"
+          description="Your plans, access dates and renewals"
+        />
+        {terms.state}
+        {subscriptions.map((t) => {
+          const plan = t.plan_options,
+            days = t.expires
+              ? Math.ceil((Date.parse(t.expires) - now) / 86400000)
+              : null,
+            scheduled = Date.parse(t.starts) > now;
+          return (
+            <View
+              key={t.id}
+              style={{
+                gap: 6,
+                borderRadius: 14,
+                padding: 13,
+                backgroundColor: c.bg,
+              }}
+            >
+              <Row>
+                <Badge
+                  label={
+                    scheduled
+                      ? "Scheduled"
+                      : days === null
+                        ? "Lifetime"
+                        : days <= 0
+                          ? "Expired"
+                          : days + " days left"
+                  }
+                  tone={days !== null && days <= 0 ? "muted" : "green"}
+                />
+              </Row>
+              <T bold>
+                {plan?.groups?.name ?? "Membership"} · {plan?.title}
+              </T>
+              <T color={c.muted} size={13}>
+                Starts {new Date(t.starts).toLocaleDateString()}
+                {t.expires
+                  ? "  ·  Expires " + new Date(t.expires).toLocaleDateString()
+                  : ""}
+              </T>
+              {plan?.group_id && (
+                <B
+                  label="View renewal options"
+                  on={() => plans(plan.group_id)}
+                />
+              )}
+            </View>
+          );
+        })}
+        <B primary label="Explore plans" on={() => plans()} />
+      </Card>
+      <Card>
+        <Section
+          icon="notifications-outline"
+          title="Notifications"
+          description="Firebase alerts for this Android phone"
+        />
+        {status.isLoading ? (
+          <T>Checking device…</T>
+        ) : status.error ? (
+          <B label="Retry device check" on={() => status.refetch()} />
+        ) : (
+          <>
+            {[
+              ["Android permission", status.data?.allowed],
+              ["Phone registered", status.data?.registered],
+              ["Account alerts", user.alerts],
+            ].map(([label, yes]) => (
+              <Row key={String(label)}>
+                <Ionicons
+                  name={yes ? "checkmark-circle" : "ellipse-outline"}
+                  size={19}
+                  color={yes ? c.green : c.muted}
+                />
+                <T>
+                  {String(label)} · {yes ? "Yes" : "No"}
+                </T>
+              </Row>
+            ))}
+            {!status.data?.allowed && (
+              <B
+                label="Open Android settings"
+                on={() => Linking.openSettings()}
+              />
+            )}
+          </>
+        )}
+        <B
+          primary={!ready}
+          label={
+            ready
+              ? "Refresh device registration"
+              : "Register this phone for alerts"
+          }
+          on={async () => {
+            await register(true);
+            await save({ alerts: true });
+            await status.refetch();
+          }}
+        />
+        {user.alerts && (
+          <B
+            label="Pause account alerts"
+            on={async () => {
+              await save({ alerts: false });
+              await register(false);
+              await status.refetch();
+            }}
+          />
+        )}
+      </Card>
+      <Card>
+        <Section
+          icon="shield-checkmark-outline"
+          title="Account & support"
+          description="Security and help with your membership"
+        />
+        <B
+          label="Password help"
+          on={() =>
+            dialog(
+              "Change your password",
+              "Sign out, enter your email and choose Forgot password. Open the reset link on this phone.",
+            )
+          }
+        />
+        <B
+          label="Membership support"
+          on={() =>
+            dialog(
+              "Membership help",
+              "For pending access, check payment history below. Your group opens after approval. For missing alerts, check Android permission and refresh device registration above.",
+            )
+          }
+        />
+      </Card>
+    </>
   );
 }
 export function Admin({ dashboard = false }: { dashboard?: boolean }) {

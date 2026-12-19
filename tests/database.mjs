@@ -468,6 +468,16 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       /permission/,
     );
     await run("select register_device(repeat('a',120))");
+    assert.equal(
+      await value("select device_registered(repeat('a',120))"),
+      true,
+    );
+    await login(other);
+    assert.equal(
+      await value("select device_registered(repeat('a',120))"),
+      false,
+    );
+    await login(user);
     const purchase = async (p, amount, ref) => {
       await run(
         `insert into storage.objects values('proofs','${user}/${ref}')`,

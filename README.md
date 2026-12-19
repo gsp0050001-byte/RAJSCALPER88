@@ -58,7 +58,7 @@ The local Node test starts PGlite with minimal Auth and Storage fixtures. It exe
 
 ## Version 0.2 member access
 
-The native launch mark leads into separate login and registration forms. Start guided setup to choose a trading style and theme, then browse the live group catalog after login. These choices never grant paid access. Configured builds use Supabase email confirmation. The profile trigger imports only a display name from signup metadata. Apply all migrations in timestamp order.
+First launch opens guided setup. Completing or skipping the tour takes members to email sign-in or registration.
 
 For a standalone responsive design preview, open web/index.html in a browser. It runs without external services. Select Get started to try the three-step wizard or use Explore demo workspace. Practice verification accepts any 10 digits followed by 246810, only in the isolated demo. The web preview does not create accounts, send SMS or access the backend.
 
@@ -76,3 +76,10 @@ Apply 20261219045437_group_subscriptions.sql before installing version 9. Upgrad
 - Each save creates an option snapshot. Pending payments reference the old option, including group, amount, title and duration. Old bundle subscriptions continue to use their original mappings. The previous group-level price columns remain archival.
 - Members choose Groups → View plans, follow the external payment instructions and submit proof. Check the actual bank transaction before approving in Payments. Approval starts access immediately or appends it to the last paid term for this group. Rejection requires a reason.
 - Group broadcasts use the union of eligible members. Device dispatch rechecks eligibility at claim time. A tap loads the post under the current session's access rules. Delivery jobs expire after one day.
+
+## Android 0.8.0
+
+- Apply the device_registration_status migration before testing Profile. The authenticated RPC checks only the calling account's registration for the supplied device token.
+- In Supabase Authentication → URL Configuration, allow the exact mobile redirect `rajscalper88:///reset`. Keep existing callbacks. Password recovery uses PKCE and requires opening the email link on the phone that requested it.
+- A fresh install shows five setup steps. Existing signed-in sessions skip setup. Skipping the notification prompt leaves manual registration available in Profile. Remember me off keeps the session in process memory.
+- For Android acceptance testing, use a separate test device for first launch. Check both themes, keyboard visibility, Back, skipping, permission denial, email confirmation, password recovery, editing a profile, renewal navigation, alert status and sign-out. The automated form tests use simulated platform and authentication responses.

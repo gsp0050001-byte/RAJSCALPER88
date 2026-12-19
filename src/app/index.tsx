@@ -1,4 +1,5 @@
 import { useNotificationReads } from "../hooks/notificationReads";
+import * as Secure from "expo-secure-store";
 import { GroupManagement } from "../features/groups";
 import { Brand, Navigation } from "../components/trading";
 import { Login } from "../features/access";
@@ -57,6 +58,8 @@ export default function Root() {
     if (!configured) return;
     const { data } = db.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_OUT") cache.clear();
+      if (s?.user.id && Secure.getItem("setup-complete") !== "yes")
+        Secure.setItem("setup-complete", "yes");
       set(s?.user.id || null);
     });
     const listener = AppState.addEventListener("change", (s) => {
@@ -465,7 +468,11 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         )}
         {page === "Profile" && (
           <>
-            <Profile uid={uid} />
+            <Profile
+              uid={uid}
+              plans={(id) => go("Plans", id)}
+              open={(id) => go("Feed", id)}
+            />
             {prefs}
             <Payments uid={uid} />
             <B label="Sign out" on={logout} />

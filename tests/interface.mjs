@@ -168,6 +168,7 @@ test("Android notification registration, rotation, tap routing and logout", asyn
   const push = load("src/services/push.ts", {
     "expo-notifications": notifications,
     "expo-secure-store": {
+      getItem: (k) => stored.get(k),
       getItemAsync: async (k) => stored.get(k),
       setItemAsync: async (k, v) => stored.set(k, v),
       deleteItemAsync: async (k) => stored.delete(k),
@@ -280,4 +281,227 @@ test("Reads use the account and notification ID and never clear ambiguous legacy
     { user_id: "test", id: "a", seen: false },
     { user_id: "test", id: "c", seen: false },
   ]);
+});
+
+test("First installation, skip, registration, password checks, recovery request and login", async () => {
+  const store = new Map(),
+    calls = [];
+  let i = 0,
+    slots = [];
+  const jsx = (type, props) => ({ type, props });
+  const modules = {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: {
+      useEffect: () => {},
+      useRef: () => ({ current: null }),
+      useState: (value) => {
+        const k = i++;
+        if (!(k in slots))
+          slots[k] = typeof value === "function" ? value() : value;
+        return [
+          slots[k],
+          (v) => {
+            slots[k] = v;
+          },
+        ];
+      },
+    },
+    "expo-secure-store": {
+      getItem: (k) => store.get(k),
+      setItem: (k, v) => store.set(k, v),
+    },
+    "react-native": { Keyboard: { dismiss() {} }, TextInput: "input" },
+    "../components/ui": {
+      usePrefs: () => ({ mode: "Dark" }),
+      usePalette: () => ({ dark: true }),
+    },
+    "../hooks/navigation": { useScreenBack() {} },
+    "../services/db": {
+      configured: true,
+      rememberSession: (v) => calls.push(v),
+      db: {
+        auth: {
+          signUp: async (x) => {
+            calls.push(x.options.data.display_name);
+            return { data: { session: null } };
+          },
+          signInWithPassword: async (x) => {
+            calls.push(x.email);
+            return { data: { session: {} } };
+          },
+          resetPasswordForEmail: async (_, o) => {
+            calls.push(o.redirectTo);
+            return {};
+          },
+        },
+      },
+    },
+    "./welcome": { Wizard: "wizard" },
+  };
+  const { Login } = load("src/features/access.tsx", modules);
+  function render() {
+    i = 0;
+    const nodes = [];
+    function visit(n) {
+      if (Array.isArray(n)) n.forEach(visit);
+      else if (n?.props) {
+        nodes.push(n);
+        visit(n.props.children);
+      }
+    }
+    visit(Login());
+    return nodes;
+  }
+  const find = (fn) => render().find((x) => fn(x.props, x.type))?.props;
+  const wizard = () => find((_, type) => type === "wizard");
+  assert.equal(wizard().step, 0);
+  wizard().jump(4);
+  wizard().finish();
+  slots = [];
+  assert.equal(wizard(), undefined);
+  store.clear();
+  slots = [];
+  wizard().finish();
+  const fill = (k, v) =>
+    find((p, t) => t === "input" && p.accessibilityLabel === k).onChangeText(v);
+  const submit = () => find((p) => p.testID?.startsWith("submit-")).onPress();
+  find(
+    (p) => p.accessibilityRole === "tab" && !p.accessibilityState.selected,
+  ).onPress();
+  fill("Your name", "Test member");
+  fill("Email", "bad");
+  await submit();
+  assert.ok(find((p) => p.children === "Enter a valid email address."));
+  fill("Email", "test@example.org");
+  fill("Password", "test-pass1");
+  fill("Confirm password", "other");
+  await submit();
+  assert.ok(find((p) => p.children === "The passwords do not match."));
+  assert.equal(calls.length, 0);
+  fill("Confirm password", "test-pass1");
+  await submit();
+  assert.equal(calls.at(-1), "Test member");
+  await find((p) => p.label === "Forgot password?").on();
+  assert.equal(calls.at(-1), "rajscalper88:///reset");
+  find((p) => p.accessibilityRole === "checkbox").onPress();
+  fill("Password", "test-pass1");
+  await submit();
+  assert.deepEqual(calls.slice(-2), [false, "test@example.org"]);
+});
+
+test("Wizard moves forward and backward, applies a theme and handles notification deferral", async () => {
+  const jsx = (type, props) => ({ type, props });
+  let step = 0,
+    done = false,
+    mode = "System",
+    asked = 0;
+  const { Wizard, ThemeOptions } = load("src/features/welcome.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { useState: (x) => [x, () => {}], useEffect() {} },
+    "../components/ui": {
+      usePalette: () => ({}),
+      usePrefs: () => ({ mode, set: (v) => (mode = v) }),
+    },
+    "../services/push": {
+      requestAlerts: async () => {
+        asked++;
+        return false;
+      },
+    },
+  });
+  const nodes = (n) =>
+    Array.isArray(n)
+      ? n.flatMap(nodes)
+      : n?.props
+        ? [n.props, ...nodes(n.props.children)]
+        : [];
+  const screen = () =>
+    nodes(
+      Wizard({ step, jump: (v) => (step = v), finish: () => (done = true) }),
+    );
+  const tap = (label) =>
+    screen()
+      .find((p) => p.label?.startsWith(label))
+      .on();
+  tap("Next");
+  tap("Next");
+  assert.equal(step, 2);
+  nodes(ThemeOptions())
+    .filter((p) => p.accessibilityRole === "radio")[1]
+    .onPress();
+  assert.equal(mode, "Dark");
+  tap("Next");
+  tap("Not now");
+  assert.equal(asked, 0);
+  assert.equal(step, 4);
+  tap("Back");
+  await tap("Enable notifications");
+  assert.equal(asked, 1);
+  tap("Get Started");
+  assert.equal(done, true);
+});
+
+test("Profile renders live memberships and independent device and account states", () => {
+  const jsx = (type, props) => ({ type, props });
+  const tables = {
+    profiles: [
+      {
+        id: "member",
+        name: "Test member",
+        email: "test@example.org",
+        alerts: true,
+      },
+    ],
+    subscriptions: [
+      {
+        id: "term",
+        user_id: "member",
+        starts: new Date(Date.now() - 1000).toISOString(),
+        expires: new Date(Date.now() + 86400000 * 4).toISOString(),
+        plan_options: {
+          title: "Test term",
+          group_id: "g",
+          groups: { name: "Test room" },
+        },
+      },
+    ],
+  };
+  const { Profile } = load("src/features/members.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: { useState: (x) => [x, () => {}] },
+    "@tanstack/react-query": {
+      useQuery: () => ({ data: { registered: false, allowed: true } }),
+    },
+    "../components/ui": { usePalette: () => ({}) },
+    "../hooks/navigation": { useLayer() {} },
+    "../hooks/data": {
+      useRows: (key) => ({ rows: tables[key] }),
+      useFields: () => ({}),
+    },
+    "./groups": {
+      useCatalog: () => ({
+        rows: [{ id: "g", name: "Test room", member: true }],
+      }),
+    },
+  });
+  let opened;
+  const content = Profile({
+    uid: "member",
+    plans: () => {},
+    open: (g) => (opened = g),
+  });
+  const nodes = (n) =>
+    Array.isArray(n)
+      ? n.flatMap(nodes)
+      : n?.props
+        ? [n.props, ...nodes(n.props.children)]
+        : [];
+  const text = JSON.stringify(content);
+  assert.match(text, /Test term/);
+  assert.match(text, /4 days left/);
+  assert.match(text, /Phone registered"," · ","No/);
+  nodes(content)
+    .find((p) => p.label?.startsWith("Test room"))
+    .on();
+  assert.equal(opened, "g");
 });

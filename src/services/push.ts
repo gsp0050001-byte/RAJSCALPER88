@@ -10,6 +10,24 @@ Notifications.setNotificationHandler({
     shouldSetBadge: false,
   }),
 });
+async function prepareChannel() {
+  await Notifications.setNotificationChannelAsync("updates", {
+    name: "Updates",
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+}
+export async function requestAlerts() {
+  await prepareChannel();
+  return (await Notifications.requestPermissionsAsync()).granted;
+}
+export async function registrationStatus() {
+  const permission = await Notifications.getPermissionsAsync();
+  const token = await Secure.getItemAsync("push-device");
+  const registered = token
+    ? await result(db.rpc("device_registered", { device: token }))
+    : false;
+  return { registered, allowed: permission.granted };
+}
 export async function register(enable: boolean, ask = true) {
   if (!enable) {
     const old = await Secure.getItemAsync("push-device");
@@ -18,10 +36,7 @@ export async function register(enable: boolean, ask = true) {
     await Secure.deleteItemAsync("push-device");
     return;
   }
-  await Notifications.setNotificationChannelAsync("updates", {
-    name: "Updates",
-    importance: Notifications.AndroidImportance.HIGH,
-  });
+  await prepareChannel();
   if (!ask && !(await Notifications.getPermissionsAsync()).granted) return;
   if (ask && !(await Notifications.requestPermissionsAsync()).granted)
     throw Error("Notification permission required");
@@ -84,7 +99,7 @@ export function observeNotifications(
   void Notifications.getLastNotificationResponseAsync()
     .then(respond)
     .catch(() => {});
-  void sync(true).catch(() => {});
+  void sync(Secure.getItem("setup-complete") !== "yes").catch(() => {});
   return () => {
     active = false;
     updated.remove();

@@ -1,3 +1,6 @@
+import { Artwork, Wizard } from "./welcome";
+import * as Secure from "expo-secure-store";
+import { rememberSession } from "../services/db";
 import { useScreenBack } from "../hooks/navigation";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -14,30 +17,22 @@ import { B, Card, T, dialog, usePalette, usePrefs } from "../components/ui";
 import { db, configured } from "../services/db";
 import { Brand } from "../components/trading";
 
-const tour = [
-  {
-    title: "Choose your trading style",
-    copy: "Pick a time horizon for your first visit.",
-    items: ["Scalping", "Intraday", "Swing trading"],
-  },
-  {
-    title: "Explore groups",
-    copy: "After signing in, open Groups to see current prices and membership access. Your plan determines which groups you can enter.",
-    items: [],
-  },
-  {
-    title: "Make it yours",
-    copy: "Choose how your workspace looks. You can change this in your profile.",
-    items: ["System", "Dark", "Light"],
-  },
-];
 type Page = "login" | "register" | "wizard";
 export function Login() {
   const c = usePalette(),
     theme = usePrefs();
-  const [page, go] = useState<Page>("login"),
+  const [page, go] = useState<Page>(() =>
+      Secure.getItem("setup-complete") === "yes" ? "login" : "wizard",
+    ),
     [step, jump] = useState(0),
-    [style, select] = useState("Scalping");
+    [confirm, setConfirm] = useState(""),
+    [shown, show] = useState(false),
+    [repeated, reveal] = useState(false),
+    [remember, keep] = useState(true);
+  function finish() {
+    Secure.setItem("setup-complete", "yes");
+    navigate("login");
+  }
   const [name, setName] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
@@ -47,13 +42,18 @@ export function Login() {
   function navigate(p: Page) {
     warn("");
     setPassword("");
+    setConfirm("");
+    show(false);
+    reveal(false);
     inform("");
     go(p);
     if (p === "login" || p === "register") setReg(p === "register");
   }
   function back() {
-    if (page === "wizard" && step > 0) jump(step - 1);
-    else {
+    if (page === "wizard") {
+      if (step > 0) jump(step - 1);
+      else finish();
+    } else {
       navigate("login");
     }
   }
@@ -65,7 +65,10 @@ export function Login() {
   const frame = useRef<View>(null);
   const scroll = useRef<ScrollView>(null);
   const revealSubmit = () => {
-    if (passwordInput.current?.isFocused())
+    if (
+      confirmation.current?.isFocused() ||
+      (!reg && passwordInput.current?.isFocused())
+    )
       scroll.current?.scrollToEnd({ animated: false });
   };
   useEffect(() => {
@@ -81,6 +84,7 @@ export function Login() {
     };
   }, []);
   const submitting = useRef(false);
+  const confirmation = useRef<TextInput>(null);
   const passwordInput = useRef<TextInput>(null);
   async function submit() {
     if (submitting.current) return;
@@ -101,18 +105,20 @@ export function Login() {
     const address = email.trim();
     inform("");
     if (!configured) return warn("Sign-in unavailable.");
-    if (reg && name.trim().length < 2) return warn("Enter your display name.");
+    if (reg && name.trim().length < 2) return warn("Enter your full name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address))
       return warn("Enter a valid email address.");
     if (!password || (reg && password.length < 8))
       return warn(
         reg ? "Choose at least 8 characters." : "Enter your password.",
       );
+    if (reg && password !== confirm) return warn("The passwords do not match.");
+    rememberSession(reg || remember);
     const credentials = { email: address, password };
     const { data, error } = reg
       ? await db.auth.signUp({
           ...credentials,
-          options: { data: { display_name: name.trim(), style } },
+          options: { data: { display_name: name.trim() } },
         })
       : await db.auth.signInWithPassword(credentials);
     if (error) return warn(error.message);
@@ -141,6 +147,17 @@ export function Login() {
         gap: 10,
       }}
     >
+      <Ionicons
+        name={
+          label === "Email"
+            ? "mail-outline"
+            : label === "Your name"
+              ? "person-outline"
+              : "lock-closed-outline"
+        }
+        size={19}
+        color={c.muted}
+      />
       <TextInput
         style={{
           color: c.text,
@@ -148,17 +165,33 @@ export function Login() {
           fontSize: 17,
           minHeight: 48,
         }}
-        ref={label === "Password" ? passwordInput : undefined}
-        onFocus={
+        ref={
           label === "Password"
+            ? passwordInput
+            : label === "Confirm password"
+              ? confirmation
+              : undefined
+        }
+        onFocus={
+          label.toLowerCase().includes("password")
             ? () => requestAnimationFrame(revealSubmit)
             : undefined
         }
         returnKeyType={
-          label === "Password" ? "go" : label === "Email" ? "next" : "done"
+          label === "Confirm password"
+            ? "go"
+            : label === "Password"
+              ? reg
+                ? "next"
+                : "go"
+              : label === "Email"
+                ? "next"
+                : "done"
         }
         onSubmitEditing={() => {
-          if (label === "Password") void submit();
+          if (label === "Confirm password" || (!reg && label === "Password"))
+            void submit();
+          if (reg && label === "Password") confirmation.current?.focus();
           if (label === "Email") passwordInput.current?.focus();
         }}
         accessibilityLabel={label}
@@ -166,11 +199,17 @@ export function Login() {
         autoCapitalize={label === "Your name" ? "words" : "none"}
         autoCorrect={false}
         selectionColor={c.green}
-        secureTextEntry={label === "Password"}
+        secureTextEntry={
+          label === "Password"
+            ? !shown
+            : label === "Confirm password"
+              ? !repeated
+              : false
+        }
         autoComplete={
           label === "Email"
             ? "email"
-            : label === "Password"
+            : label.toLowerCase().includes("password")
               ? reg
                 ? "new-password"
                 : "current-password"
@@ -185,22 +224,50 @@ export function Login() {
         }}
         maxLength={max}
       />
+      {label.toLowerCase().includes("password") && (
+        <Pressable
+          hitSlop={10}
+          accessibilityLabel={"Toggle visibility of " + label}
+          onPress={() =>
+            label === "Password" ? show(!shown) : reveal(!repeated)
+          }
+        >
+          <Ionicons
+            size={21}
+            name={
+              (label === "Password" ? shown : repeated)
+                ? "eye-off-outline"
+                : "eye-outline"
+            }
+            color={c.muted}
+          />
+        </Pressable>
+      )}
     </View>
   );
-  const selected = [style, "", theme.mode][step],
-    current = tour[step];
-  const title = (s: string) => (
-    <Text
-      style={{
-        fontSize: 29,
-        fontWeight: "800",
-        letterSpacing: -1,
-        color: c.text,
-      }}
-    >
-      {s}
-    </Text>
-  );
+  const score = !password
+    ? 0
+    : password.length < 8
+      ? 1
+      : 2 +
+        Number(password.length >= 12) +
+        Number(
+          /[A-Za-z]/.test(password) &&
+            /\d/.test(password) &&
+            /[^a-zA-Z0-9]/.test(password),
+        );
+  async function forgot() {
+    const address = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address))
+      return warn("Enter your email first.");
+    rememberSession(true);
+    const { error } = await db.auth.resetPasswordForEmail(address, {
+      redirectTo: "rajscalper88:///reset",
+    });
+    if (error) throw error;
+    warn("");
+    inform("If the account exists, open the reset email on this phone.");
+  }
   const message = error ? <T color={c.red}>{error}</T> : null;
   return (
     <View
@@ -223,6 +290,7 @@ export function Login() {
         key={page + step}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
+          flexGrow: 1,
           padding: 18,
           gap: 12,
           width: "100%",
@@ -252,56 +320,23 @@ export function Login() {
           </Pressable>
         </View>
         {page === "wizard" ? (
-          <>
-            <View
-              style={{ flexDirection: "row", justifyContent: "space-between" }}
-            >
-              <T bold color={c.green}>
-                STEP {step + 1} OF 3
-              </T>
-              <B label="Skip" on={() => navigate("login")} />
-            </View>
-            <View style={{ flexDirection: "row", gap: 6 }}>
-              {tour.map((x, i) => (
-                <View
-                  key={x.title}
-                  style={{
-                    flex: 1,
-                    height: 5,
-                    borderRadius: 8,
-                    backgroundColor: i <= step ? c.green : c.line,
-                  }}
-                />
-              ))}
-            </View>
-            {title(current.title)}
-            <T color={c.muted}>{current.copy}</T>
-            {current.items.map((x) => (
-              <B
-                key={x}
-                label={(selected === x ? "✓  " : "") + x}
-                primary={selected === x}
-                on={() => (step === 0 ? select(x) : theme.set(x))}
-              />
-            ))}
-            <B
-              primary
-              label={step === 2 ? "Continue to registration" : "Continue  →"}
-              on={() => (step < 2 ? jump(step + 1) : navigate("register"))}
-            />
-            <B label="Back" on={back} />
-          </>
+          <Wizard step={step} jump={jump} finish={finish} />
         ) : (
           <>
             {!typing && (
-              <View style={{ gap: 4 }}>
-                <T bold size={24}>
-                  {reg ? "Create your account" : "Welcome back"}
-                </T>
-                <T size={14} color={c.muted}>
-                  Use your email and password
-                </T>
-              </View>
+              <>
+                <Artwork index={reg ? 1 : 0} />
+                <View style={{ gap: 3 }}>
+                  <T bold size={28}>
+                    {reg ? "Create your account" : "Welcome back"}
+                  </T>
+                  <T color={c.muted}>
+                    {reg
+                      ? "Join the RajScalper88 community."
+                      : "Sign in to your signals and groups."}
+                  </T>
+                </View>
+              </>
             )}
             <Card>
               <View
@@ -313,7 +348,7 @@ export function Login() {
                   marginBottom: 4,
                 }}
               >
-                {["Log in", "Sign up"].map((x, i) => (
+                {["Sign in", "Sign up"].map((x, i) => (
                   <Pressable
                     key={x}
                     accessibilityRole="tab"
@@ -328,13 +363,13 @@ export function Login() {
                       minHeight: 44,
                       justifyContent: "center",
                       alignItems: "center",
-                      backgroundColor: reg === !!i ? c.card : "transparent",
+                      backgroundColor: reg === !!i ? c.green : "transparent",
                       borderRadius: 9,
                       borderWidth: 1,
                       borderColor: reg === !!i ? c.line : "transparent",
                     }}
                   >
-                    <T bold size={14} color={reg === !!i ? c.green : c.muted}>
+                    <T bold size={14} color={reg === !!i ? c.ink : c.muted}>
                       {x}
                     </T>
                   </Pressable>
@@ -343,7 +378,7 @@ export function Login() {
               {reg && (
                 <>
                   <T bold size={13}>
-                    Display name
+                    Full name
                   </T>
                   {input("Your name", name, setName, 60)}
                 </>
@@ -356,10 +391,75 @@ export function Login() {
                 Password
               </T>
               {input("Password", password, setPassword, 128)}
+              {reg ? (
+                <>
+                  {!!password && (
+                    <>
+                      <View style={{ flexDirection: "row", gap: 5 }}>
+                        {[1, 2, 3, 4].map((i) => (
+                          <View
+                            key={i}
+                            style={{
+                              flex: 1,
+                              height: 4,
+                              borderRadius: 3,
+                              backgroundColor:
+                                i > score
+                                  ? c.line
+                                  : score < 2
+                                    ? c.red
+                                    : score < 4
+                                      ? c.gold
+                                      : c.green,
+                            }}
+                          />
+                        ))}
+                      </View>
+                      <T color={c.muted} size={13}>
+                        {["", "Too short", "Fair", "Good", "Strong"][score]}
+                      </T>
+                    </>
+                  )}
+                  <T bold size={13}>
+                    Confirm password
+                  </T>
+                  {input("Confirm password", confirm, setConfirm, 128)}
+                </>
+              ) : (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: 4,
+                  }}
+                >
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: remember }}
+                    style={{
+                      minHeight: 44,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 5,
+                    }}
+                    onPress={() => keep(!remember)}
+                  >
+                    <Ionicons
+                      name={remember ? "checkbox" : "square-outline"}
+                      size={21}
+                      color={c.green}
+                    />
+                    <T size={14}>Remember me</T>
+                  </Pressable>
+                  <B label="Forgot password?" on={forgot} />
+                </View>
+              )}
               <TouchableOpacity
                 testID={reg ? "submit-signup" : "submit-login"}
                 accessibilityRole="button"
-                accessibilityLabel={reg ? "Sign up" : "Log in"}
+                accessibilityLabel={reg ? "Sign up" : "Sign in"}
                 onPress={submit}
                 disabled={busy}
                 activeOpacity={0.78}
@@ -376,7 +476,7 @@ export function Login() {
                 }}
               >
                 <Text style={{ fontSize: 17, fontWeight: "700", color: c.ink }}>
-                  {busy ? "Please wait…" : reg ? "Sign up" : "Log in"}
+                  {busy ? "Please wait…" : reg ? "Sign up" : "Sign in"}
                 </Text>
               </TouchableOpacity>
               {notice ? <T color={c.green}>{notice}</T> : null}
@@ -398,13 +498,7 @@ export function Login() {
                     {reg ? "Already registered? Log in" : "New here? Sign up"}
                   </T>
                 </Pressable>
-                <B
-                  label="Start guided setup"
-                  on={() => {
-                    jump(0);
-                    navigate("wizard");
-                  }}
-                />
+
                 <Pressable
                   onPress={() =>
                     dialog(
@@ -414,7 +508,7 @@ export function Login() {
                   }
                 >
                   <T color={c.muted} size={13}>
-                    Login help · v0.7.3
+                    Login help · v0.8.0
                   </T>
                 </Pressable>
               </View>
