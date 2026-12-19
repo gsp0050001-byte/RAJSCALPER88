@@ -9,12 +9,16 @@ type Job = {
   post_id: string | null;
 };
 Deno.serve(async (req) => {
-  const secret = Deno.env.get("DISPATCH_SECRET");
-  if (
-    !secret ||
-    req.method !== "POST" ||
-    req.headers.get("x-dispatch-secret") !== secret
-  )
+  const candidate = req.headers.get("x-dispatch-secret");
+  if (req.method !== "POST" || !candidate || candidate.length !== 64)
+    return new Response("Denied", { status: 403 });
+  const db = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+
+  const check = await db.rpc("dispatch_authorized", { candidate });
+  if (check.error || check.data !== true)
     return new Response("Denied", { status: 403 });
   const config = Deno.env.get("FIREBASE_SERVICE_ACCOUNT");
   if (!config)
@@ -29,10 +33,8 @@ Deno.serve(async (req) => {
     });
     const access = await auth.getAccessToken();
     if (!access) throw Error("Authorization unavailable");
-    const db = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-    );
+    if (req.headers.get("x-dispatch-probe") === "1")
+      return new Response("FCM authorized");
     const { data, error } = await db.rpc("claim_fcm");
     if (error) throw error;
     const batch = new Map<string, Job[]>();
@@ -82,15 +84,13 @@ Deno.serve(async (req) => {
         }
         return false;
       }
-      const { error } = await db
-        .from("delivery_receipts")
-        .insert({
-          job: row.job,
-          device: row.device,
-          ticket: payload.name,
-          checked_at: new Date().toISOString(),
-          outcome: "FCM_ACCEPTED",
-        });
+      const { error } = await db.from("delivery_receipts").insert({
+        job: row.job,
+        device: row.device,
+        ticket: payload.name,
+        checked_at: new Date().toISOString(),
+        outcome: "FCM_ACCEPTED",
+      });
       return !error;
     }
     const pending = Array.from(batch);

@@ -12,10 +12,12 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
       target: ts.ScriptTarget.ES2022,
     },
   }).outputText;
-  const env = { DISPATCH_SECRET: "local-test" };
+  const env = { DISPATCH_SECRET: "a".repeat(64) };
   let handle, message, completed, receipt;
   const db = {
-    rpc: async (name) => {
+    rpc: async (name, args) => {
+      if (name === "dispatch_authorized")
+        return { data: args.candidate === env.DISPATCH_SECRET };
       assert.equal(name, "claim_fcm");
       return {
         data: [
@@ -66,7 +68,7 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
       method: "POST",
       headers: { "x-dispatch-secret": secret },
     });
-  assert.equal((await handle(request("wrong"))).status, 403);
+  assert.equal((await handle(request("b".repeat(64)))).status, 403);
   assert.equal((await handle(request(env.DISPATCH_SECRET))).status, 503);
   env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ project_id: "rajscalper88" });
   assert.equal((await handle(request(env.DISPATCH_SECRET))).status, 200);

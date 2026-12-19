@@ -1,11 +1,8 @@
--- Run once after enabling Supabase Cron, Vault and pg_net.
--- Set Vault entries dispatch_url and dispatch_secret before scheduling.
-select cron.schedule('membership-notices','5 * * * *','select public.reminders()');
-select cron.schedule('push-delivery','* * * * *',$job$
- select net.http_post(
- url:=(select decrypted_secret from vault.decrypted_secrets where name='dispatch_url'),
- headers:=jsonb_build_object('Content-Type','application/json','x-dispatch-secret',
- (select decrypted_secret from vault.decrypted_secrets where name='dispatch_secret')),
- body:='{}'::jsonb
- );
-$job$;
+-- Run after the migrations and after setting dispatch_url in Vault.
+do $enable$
+begin
+ if not exists(select from vault.decrypted_secrets where name='dispatch_url' and decrypted_secret ~ '^https://[a-z0-9]+[.]supabase[.]co/functions/v1/dispatch$') then
+   raise exception 'Configure dispatch_url first';
+ end if;
+ perform cron.schedule('push-delivery','* * * * *','select public.queue_dispatch(false)');
+end $enable$;

@@ -32,9 +32,9 @@ update public.roles set role='ADMIN' where user_id='VERIFIED_USER_UUID' returnin
 
 ## Notifications and reminders
 
-Android uses native FCM tokens via Expo Notifications. Build with google-services.json or GOOGLE_SERVICES_JSON. In Supabase Edge Function secrets set FIREBASE_SERVICE_ACCOUNT to a dedicated Firebase messaging sender JSON for rajscalper88 and DISPATCH_SECRET to a random high-entropy value. Keep both server-side. Deploy dispatch with the Supabase CLI. The function verifies the x-dispatch-secret header before claiming jobs.
+Android uses native FCM tokens via Expo Notifications. Build with google-services.json or GOOGLE_SERVICES_JSON. In Supabase Edge Function secrets set FIREBASE_SERVICE_ACCOUNT to a dedicated Firebase messaging sender JSON for rajscalper88. Keep both server-side. Deploy dispatch with the Supabase CLI. The function verifies the x-dispatch-secret header before claiming jobs.
 
-Enable Cron, Vault and pg_net on staging. Create Vault secrets dispatch_url (the full HTTPS URL of the deployed dispatch function) and dispatch_secret (same value as DISPATCH_SECRET). Run supabase/schedule.sql once. Confirm scheduled jobs succeed. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. FCM acceptance is recorded per device. Acceptance does not establish delivery. Check push taps with the app closed and in the foreground.
+Enable Cron, Vault and pg_net on staging. Set dispatch_url in Vault to the HTTPS dispatch endpoint on your Supabase project. The migration generates dispatch_secret inside Vault. Run supabase/schedule.sql once. Confirm push-delivery succeeds in cron.job_run_details. Run `select public.queue_dispatch(true)` in the SQL editor and check the corresponding net._http_response row for HTTP 200. This checks sender authentication without delivering any messages. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. FCM acceptance is recorded per device. Acceptance does not establish delivery. Check push taps with the app closed and in the foreground.
 
 ## Android releases
 

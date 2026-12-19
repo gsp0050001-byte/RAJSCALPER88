@@ -22,7 +22,11 @@ test("membership, RLS, private proof and serialized decisions", async () => {
  alter table storage.objects enable row level security;
  grant select,insert on storage.objects to authenticated;`);
     for (const f of readdirSync("supabase/migrations").sort())
-      if (!f.endsWith("_group_subscriptions.sql"))
+      // Supabase Vault and pg_net are checked on the hosted project.
+      if (
+        !f.endsWith("_group_subscriptions.sql") &&
+        !f.endsWith("_scheduled_fcm_dispatch.sql")
+      )
         await run(readFileSync("supabase/migrations/" + f, "utf8"));
     assert.equal(
       await value(
