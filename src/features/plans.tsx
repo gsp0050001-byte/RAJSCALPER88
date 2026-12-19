@@ -1,4 +1,6 @@
-import { useCatalog } from "./groups";
+import { Badge, Chips } from "../components/trading";
+import { prices } from "../services/pricing";
+import { Price, useCatalog } from "./groups";
 import { useLayer } from "../hooks/navigation";
 import { useState } from "react";
 import {
@@ -15,29 +17,223 @@ import {
 } from "../components/ui";
 import { db, upload } from "../services/db";
 import { useFields, useRows, cash, confirmAction } from "../hooks/data";
-export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
-  const { rows, state, run } = useRows(
-      "plans",
-      "*,plan_options(*),plan_groups(*)",
+const periods: Record<string, number> = {
+  Monthly: 30,
+  Quarterly: 90,
+  "Half-Yearly": 180,
+  Yearly: 365,
+  Custom: 0,
+};
+function money(n: number) {
+  return n ? String(n / 100) : "";
+}
+function current(p: any) {
+  return p.plan_options.find((o: any) => o.enabled);
+}
+function Editor({
+  plan,
+  group,
+  close,
+}: {
+  plan: any;
+  group: string;
+  close: (id?: string) => void;
+}) {
+  const groups = useCatalog(),
+    o = current(plan),
+    c = usePalette();
+  const [name, setName] = useState<string>(plan.name || ""),
+    [description, describe] = useState<string>(plan.benefits || ""),
+    [gid, select] = useState<string>(plan.group_id || group),
+    [kind, period] = useState<string>(o?.period || "Custom"),
+    [days, duration] = useState<string>(o?.validity_days?.toString() || ""),
+    [original, price] = useState(money(o?.price)),
+    [offer, discount] = useState(
+      o?.discount ? money(o.price - o.discount) : "",
     ),
+    [active, toggle] = useState<boolean>(plan.enabled ?? true);
+  let preview:ReturnType<typeof prices>|undefined,
+    problem = "";
+  try {
+    preview = prices(original, offer);
+    if (!(preview.discount_price ?? preview.original_price))
+      problem = "Paid plans require a positive price.";
+  } catch (e: any) {
+    problem = e.message;
+  }
+  return (
+    <Card>
+      <T size={22} bold>
+        {plan.id ? "Edit plan" : "Create plan"}
+      </T>
+      <T bold>Group</T>
+      {groups.state}
+      <Chips
+        items={groups.rows
+          .filter((g) => !g.is_free)
+          .map((g) => ({
+            id: g.id,
+            label: g.name + (g.enabled ? "" : " · Inactive"),
+          }))}
+        value={gid}
+        on={select}
+      />
+      <T bold>Plan name</T>
+      <Field label="Plan name" value={name} on={setName} />
+      <T bold>Billing period</T>
+      <Chips
+        items={Object.keys(periods)}
+        value={kind}
+        on={(x) => {
+          period(x);
+          duration(String(periods[x] || ""));
+        }}
+      />
+      <T bold>Validity in days</T>
+      <Field number label="Days" value={days} on={duration} />
+      <T bold>Original price (₹)</T>
+      <Field number label="Original price" value={original} on={price} />
+      <T bold>Discount price (₹)</T>
+      <Field number label="Optional final price" value={offer} on={discount} />
+      {problem
+        ? !!(original || offer) && <T color={c.red}>{problem}</T>
+        : preview && <Price group={preview} />}
+      <T bold>Plan description</T>
+      <Field
+        multiline
+        label="Benefits and access"
+        value={description}
+        on={describe}
+      />
+      <Toggle
+        label="Available for purchase"
+        value={active}
+        on={() => toggle(!active)}
+      />
+      <T color={c.muted}>
+        Existing payments and subscriptions keep their original group, price and
+        dates.
+      </T>
+      <B
+        label="Save plan"
+        primary
+        on={async () => {
+          if (
+            !gid ||
+            !name.trim() ||
+            name.trim().length > 100 ||
+            description.length > 2000
+          )
+            throw Error(
+              "Choose a group, enter a name up to 100 characters and a description up to 2,000 characters.",
+            );
+          if (!/^\d+$/.test(days) || +days < 1 || +days > 36500)
+            throw Error("Enter 1 to 36,500 days.");
+          if (!preview || problem) throw Error(problem);
+          await groups.run(
+            db.rpc("save_plan", {
+              pid: plan.id ?? null,
+              expected: plan.revision ?? null,
+              gid,
+              label: name,
+              details: description,
+              kind,
+              days: +days,
+              original: preview.original_price,
+              offer: preview.discount_price,
+              active,
+            }),
+          );
+          close(gid);
+          void dialog(
+            "Plan saved",
+            active
+              ? "Available when the group is active."
+              : "New purchases are paused.",
+          );
+        }}
+      />
+      <B label="Cancel" on={() => close()} />
+    </Card>
+  );
+}
+export function Plans({
+  uid,
+  admin,
+  initial,
+  top,
+}: {
+  uid: string;
+  admin: boolean;
+  initial: string;
+  top: () => void;
+}) {
+  const [group, select] = useState(initial),
+    [editing, edit] = useState<any>(null);
+  const { rows, state, run } = useRows("plans", "*,plan_options(*)"),
     groups = useCatalog(),
-    settings = useRows("app_settings").rows[0];
+    settings = useRows("app_settings").rows[0],
+    terms = useRows("subscriptions", "*,plan_options(group_id,title,plan_id)");
   const { v, set, field } = useFields(),
     [opt, choose] = useState<any>(),
     [proof, attach] = useState(""),
     c = usePalette();
-  useLayer(!!opt, () => choose(null));
+  const selected = groups.rows.find((g) => g.id === group);
+  const close = () => {
+    choose(null);
+    attach("");
+    set({});
+    top();
+  };
+  useLayer(!!group && group!==initial, () => {
+    select("");
+    top();
+  });
+  useLayer(!!opt, close);
+  useLayer(!!editing, () => edit(null));
+  const start = (p: any) => {
+    top();
+    edit(p);
+  };
+  if (editing)
+    return (
+      <Editor
+        plan={editing}
+        group={group}
+        close={(id) => {
+          if (id) select(id);
+          edit(null);
+          top();
+        }}
+      />
+    );
+  if (
+    opt &&
+    (!selected?.enabled ||
+      !rows.some(
+        (p) => p.enabled && p.group_id === group && current(p)?.id === opt.id,
+      ))
+  )
+    return (
+      <Card>
+        <T>
+          Offer changed or unavailable. Review the latest terms before paying.
+        </T>
+        <B label="View plans" on={close} />
+      </Card>
+    );
   if (opt)
     return (
       <Card>
         <T bold size={20}>
-          {opt.name} · {cash(opt.price - opt.discount)}
+          {selected?.name} · {opt.name} · {opt.validity_days} days ·{" "}
+          {cash(opt.price - opt.discount)}
         </T>
-        <B label="Change plan" on={() => choose(null)} />
+        <B label="Change plan" on={close} />
         <T>Pay externally and submit proof for admin review.</T>
-        {settings?.upi && <T bold>UPI · {settings.upi}</T>}
-        {settings?.qr && <Photo path={settings.qr} bucket="qr" />}
-        {settings?.bank && <T>{settings.bank}</T>}
+        {!!settings?.upi && <T bold>UPI · {settings.upi}</T>}
+        {!!settings?.qr && <Photo path={settings.qr} bucket="qr" />}
+        {!!settings?.bank && <T>{settings.bank}</T>}
         {!(settings?.upi || settings?.bank || settings?.qr) ? (
           <T>Payment instructions unavailable</T>
         ) : (
@@ -65,7 +261,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
               label={proof ? "Replace screenshot" : "Upload screenshot"}
               on={async () => attach((await upload("proofs", uid)) || proof)}
             />
-            {proof && (
+            {!!proof && (
               <>
                 <Photo bucket="proofs" path={proof} />
                 <B
@@ -94,7 +290,7 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
                         image: proof,
                       }),
                     );
-                    choose(null);
+                    close();
                     attach("");
                     set({});
                     void dialog(
@@ -109,137 +305,195 @@ export function Plans({ uid, admin }: { uid: string; admin: boolean }) {
         )}
       </Card>
     );
+  const offers = rows.filter(
+    (p) => p.group_id === group && current(p) && (admin || p.enabled),
+  );
+  const memberships = terms.rows.filter(
+    (t) => !t.ended && t.plan_options?.group_id === group,
+  );
+  const now = Date.now(),
+    active = memberships.find(
+      (t) => Date.parse(t.starts) <= now && Date.parse(t.expires) > now,
+    );
+  if (!group)
+    return (
+      <>
+        <Section
+          title={admin ? "Subscription plans" : "Choose a group"}
+          icon="layers-outline"
+          description={
+            admin
+              ? "Select a private group to manage its offers."
+              : "Compare plans and review your subscriptions."
+          }
+        />
+        {admin && (
+          <B
+            primary
+            label="＋ Create plan"
+            on={() => start({ plan_options: [] })}
+          />
+        )}
+        {groups.state}
+        {groups.rows.map((g) => (
+          <Card key={g.id}>
+            {!!g.image_path && (
+              <Photo bucket="group-images" path={g.image_path} />
+            )}
+            <Row>
+              <T bold size={20}>
+                {g.name}
+              </T>
+              {(!g.enabled || g.is_free || g.member) && (
+                <Badge
+                  label={
+                    !g.enabled ? "Inactive" : g.is_free ? "Free" : "Member"
+                  }
+                />
+              )}
+            </Row>
+            {!!g.description && <T color={c.muted}>{g.description}</T>}
+            {!g.is_free && (
+              <B
+                label={
+                  admin
+                    ? "Manage plans"
+                    : g.member
+                      ? "View or renew"
+                      : "Compare plans"
+                }
+                primary
+                on={() => {
+                  select(g.id);
+                  top();
+                }}
+              />
+            )}
+          </Card>
+        ))}
+        {admin &&
+          rows
+            .filter((p) => !p.group_id && !p.free)
+            .map((p) => (
+              <Card key={p.id}>
+                <T bold>{p.name} · Unassigned</T>
+                <B label="Assign to group" on={() => start(p)} />
+              </Card>
+            ))}
+      </>
+    );
   return (
     <>
-      {admin && (
-        <Card>
-          {field("name", "Plan name")}
-          {field("benefits", "Benefits")}
-          <B
-            label="Create plan"
-            on={() =>
-              run(
-                db.from("plans").insert({ name: v.name, benefits: v.benefits }),
-              )
-            }
-          />
-        </Card>
-      )}
-      {state}
-      {rows.map((p) => (
-        <Card key={p.id}>
-          <T bold size={20} color={p.name.includes("Gold") ? c.gold : c.green}>
-            {p.name}
-          </T>
-          <T>{p.benefits || "Community access"}</T>
-          {p.plan_options.map((o: any) => (
-            <Row key={o.id}>
-              <T bold size={17}>
-                {cash(o.price - o.discount)} ·{" "}
-                {o.months ? o.months + " months" : "Lifetime"}
-              </T>
+      <B
+        label="All groups"
+        on={() => {
+          select("");
+          top();
+        }}
+      />
+      {groups.state}
+      {!groups.state&&!selected&&<T>Group unavailable</T>}
+      {selected && (
+        <>
+          <Card>
+            <T size={23} bold>
+              {selected.name}
+            </T>
+            {!!selected.description && (
+              <T color={c.muted}>{selected.description}</T>
+            )}
+            {admin && (
               <B
-                label={admin ? (o.enabled ? "Disable" : "Enable") : "Select"}
-                primary={!admin}
-                on={() =>
-                  admin
-                    ? run(
-                        db
-                          .from("plan_options")
-                          .update({ enabled: !o.enabled })
-                          .eq("id", o.id),
-                      )
-                    : choose({ ...o, name: p.name })
-                }
+                primary
+                label="＋ Create plan"
+                on={() => start({ plan_options: [] })}
               />
-            </Row>
-          ))}
-          {admin && (
-            <>
-              <B
-                label={p.enabled ? "Disable plan" : "Enable plan"}
-                on={() =>
-                  run(
-                    db
-                      .from("plans")
-                      .update({ enabled: !p.enabled })
-                      .eq("id", p.id),
-                  )
-                }
-              />
-              {field(p.id + "name", "Updated plan name")}
-              {field(p.id + "info", "Updated benefits")}
-              <B
-                label="Save details"
-                on={() =>
-                  run(
-                    db
-                      .from("plans")
-                      .update({
-                        name: v[p.id + "name"] || p.name,
-                        benefits: v[p.id + "info"] || p.benefits,
-                      })
-                      .eq("id", p.id),
-                  )
-                }
-              />
-              {!p.free && (
-                <>
-                  {field(
-                    p.id + "m",
-                    "Months 1 / 3 / 6 / 12 / 0 lifetime",
-                    true,
-                  )}
-                  {field(p.id + "p", "Price ₹", true)}
-                  {field(p.id + "d", "Discount ₹", true)}
-                  <B
-                    label="Add price option"
-                    on={() =>
-                      run(
-                        db.from("plan_options").insert({
-                          plan_id: p.id,
-                          months: +v[p.id + "m"],
-                          price: Math.round(+v[p.id + "p"] * 100),
-                          discount: Math.round(+(v[p.id + "d"] || 0) * 100),
-                        }),
-                      )
-                    }
-                  />
-                </>
-              )}
-              <T>Included groups</T>
-              <Row>
-                {groups.rows.map((g) => {
-                  const link = p.plan_groups.find(
-                    (l: any) => l.group_id === g.id,
-                  );
-                  return (
-                    <B
-                      key={g.id}
-                      label={g.name + (g.enabled ? "" : " · Inactive")}
-                      primary={!!link}
-                      on={() =>
-                        confirmAction("Change access to " + g.name + "?", () =>
-                          run(
-                            link
-                              ? db
-                                  .from("plan_groups")
-                                  .delete()
-                                  .eq("id", link.id)
-                              : db
-                                  .from("plan_groups")
-                                  .insert({ plan_id: p.id, group_id: g.id }),
-                          ),
-                        )
+            )}
+          </Card>
+          {!admin &&
+            memberships.map((t) => {
+              const remaining = Math.ceil(
+                  (Date.parse(t.expires) - now) / 86400000,
+                ),
+                future = Date.parse(t.starts) > now;
+              return (
+                <Card key={t.id}>
+                  <Row>
+                    <Badge
+                      label={
+                        future
+                          ? "Scheduled"
+                          : remaining > 0
+                            ? "Active"
+                            : "Expired"
                       }
+                      tone={remaining > 0 ? "green" : "muted"}
                     />
-                  );
-                })}
-              </Row>
-            </>
-          )}
-        </Card>
-      ))}
+                    <T bold>{t.plan_options.title}</T>
+                  </Row>
+                  <T>
+                    {new Date(t.starts).toLocaleDateString()} →{" "}
+                    {new Date(t.expires).toLocaleDateString()}
+                  </T>
+                  {!future && remaining > 0 && (
+                    <T bold color={c.green}>
+                      {remaining} days remaining
+                    </T>
+                  )}
+                </Card>
+              );
+            })}
+          {state ||
+            (!offers.length && <T>No plans available for this group.</T>)}
+          {offers.map((p) => {
+            const o = current(p),
+              same = active?.plan_options.plan_id === p.id;
+            return (
+              <Card key={p.id}>
+                <Row>
+                  <T bold size={20}>
+                    {p.name}
+                  </T>
+                  {same && <Badge label="Current plan" />}
+                  {!p.enabled && <Badge label="Inactive" tone="muted" />}
+                </Row>
+                <T color={c.muted}>
+                  {o.period} · {o.validity_days} days
+                </T>
+                <Price
+                  group={prices(
+                    money(o.price),
+                    o.discount ? money(o.price - o.discount) : "",
+                  )}
+                />
+                {!!p.benefits && <T>{p.benefits}</T>}
+                {!admin && active && (
+                  <T color={c.muted}>Added after your last paid term.</T>
+                )}
+                <B
+                  primary
+                  label={
+                    admin
+                      ? "Edit plan"
+                      : same
+                        ? "Renew"
+                        : active
+                          ? "Renew with this plan"
+                          : "Continue to payment"
+                  }
+                  on={() => {
+                    if (admin) start(p);
+                    else {
+                      top();
+                      choose({ ...o, name: p.name });
+                    }
+                  }}
+                />
+              </Card>
+            );
+          })}
+        </>
+      )}
     </>
   );
 }
@@ -252,7 +506,7 @@ export function Payments({
 }) {
   const { rows, state, run, more } = useRows(
     "payment_requests",
-    "*,profiles!payment_requests_user_id_fkey(name,email),plan_options(months,plans(name))",
+    "*,profiles!payment_requests_user_id_fkey(name,email),plan_options(months,title,validity_days,groups(name))",
   );
   const { field, v } = useFields(),
     [show, set] = useState("");
@@ -271,12 +525,15 @@ export function Payments({
         .map((p) => (
           <Card key={p.id}>
             <T bold>
-              {p.status} · {cash(p.amount)} · {p.plan_options?.plans?.name}
+              {p.status} · {cash(p.amount)} · {p.plan_options?.groups?.name} ·{" "}
+              {p.plan_options?.title}
             </T>
             <T>
-              {p.plan_options?.months === 0
-                ? "Lifetime"
-                : p.plan_options?.months + " months"}{" "}
+              {p.plan_options?.validity_days
+                ? p.plan_options.validity_days + " days"
+                : p.plan_options?.months === 0
+                  ? "Lifetime"
+                  : p.plan_options?.months + " months"}{" "}
               · {p.profiles?.name} {p.profiles?.email} · {p.ref}
             </T>
             <T>
@@ -358,7 +615,7 @@ export function Settings({ uid, manage }: { uid: string; manage: () => void }) {
         <Section
           icon="people-outline"
           title="Group management"
-          description="Create groups, update prices and manage visibility."
+          description="Create groups, change images and manage visibility."
         />
         <B label="Manage groups" primary on={manage} />
       </Card>

@@ -1,4 +1,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2.89.0";
+import { GoogleAuth } from "npm:google-auth-library@9.15.1";
+
+type Job = {
+  job: string;
+  token: string;
+  body: string;
+  device: string;
+  post_id: string | null;
+};
 Deno.serve(async (req) => {
   const secret = Deno.env.get("DISPATCH_SECRET");
   if (
@@ -7,89 +16,104 @@ Deno.serve(async (req) => {
     req.headers.get("x-dispatch-secret") !== secret
   )
     return new Response("Denied", { status: 403 });
-  if (!Deno.env.get("EXPO_ACCESS_TOKEN"))
-    return new Response("Push service not configured", { status: 503 });
-  const db = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
-  const headers = {
-    "Content-Type": "application/json",
-    Authorization: "Bearer " + Deno.env.get("EXPO_ACCESS_TOKEN"),
-  };
-  const { data: due } = await db
-    .from("delivery_receipts")
-    .select("ticket,device,created_at")
-    .is("checked_at", null)
-    .lt("created_at", new Date(Date.now() - 900000).toISOString())
-    .order("created_at")
-    .limit(100);
-  if (due?.length) {
-    const check = await fetch("https://exp.host/--/api/v2/push/getReceipts", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ids: due.map((x) => x.ticket) }),
+  const config = Deno.env.get("FIREBASE_SERVICE_ACCOUNT");
+  if (!config)
+    return new Response("FCM configuration required", { status: 503 });
+  try {
+    const credentials = JSON.parse(config);
+    if (credentials.project_id !== "rajscalper88")
+      throw Error("Project mismatch");
+    const auth = new GoogleAuth({
+      credentials,
+      scopes: ["https://www.googleapis.com/auth/firebase.messaging"],
     });
-    if (check.ok) {
-      const receipts = (await check.json()).data || {};
-      for (const item of due) {
-        const r = receipts[item.ticket];
-        if (!r && Date.now() - Date.parse(item.created_at) < 86400000) continue;
-        const outcome = r?.details?.error || r?.status || "expired";
-        if (outcome === "DeviceNotRegistered")
-          await db.from("push_tokens").delete().eq("id", item.device);
-        else
-          await db
-            .from("delivery_receipts")
-            .update({ outcome, checked_at: new Date().toISOString() })
-            .eq("ticket", item.ticket);
+    const access = await auth.getAccessToken();
+    if (!access) throw Error("Authorization unavailable");
+    const db = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    );
+    const { data, error } = await db.rpc("claim_fcm");
+    if (error) throw error;
+    const batch = new Map<string, Job[]>();
+    for (const row of data as Job[])
+      batch.set(row.job, [...(batch.get(row.job) || []), row]);
+    async function send(row: Job) {
+      const response = await fetch(
+        "https://fcm.googleapis.com/v1/projects/rajscalper88/messages:send",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + access,
+          },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({
+            message: {
+              token: row.token,
+              notification: { title: "RAJSCALPER88", body: row.body },
+              data: {
+                body: JSON.stringify({ screen: "inbox", postId: row.post_id }),
+                screen: "inbox",
+                postId: row.post_id || "",
+              },
+              android: {
+                priority: "high",
+                ttl: "60s",
+                notification: { channel_id: "updates", tag: row.job },
+              },
+            },
+          }),
+        },
+      );
+      const payload = await response.json();
+      if (!response.ok) {
+        if (
+          payload.error?.details?.some(
+            (d: { errorCode?: string }) => d.errorCode === "UNREGISTERED",
+          )
+        ) {
+          const { error } = await db
+            .from("push_tokens")
+            .delete()
+            .eq("id", row.device)
+            .eq("token", row.token);
+          return !error;
+        }
+        return false;
       }
+      const { error } = await db
+        .from("delivery_receipts")
+        .insert({
+          job: row.job,
+          device: row.device,
+          ticket: payload.name,
+          checked_at: new Date().toISOString(),
+          outcome: "FCM_ACCEPTED",
+        });
+      return !error;
     }
+    const pending = Array.from(batch);
+    let sent = 0;
+    await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        while (pending.length) {
+          const [job, rows] = pending.pop()!;
+          const outcomes = await Promise.all(
+            rows.map((row) => send(row).catch(() => false)),
+          );
+          if (outcomes.every(Boolean)) {
+            const { error } = await db
+              .from("delivery_jobs")
+              .update({ sent: new Date().toISOString() })
+              .eq("id", job);
+            if (!error) sent++;
+          }
+        }
+      }),
+    );
+    return Response.json({ claimed: batch.size, completed: sent });
+  } catch {
+    return new Response("FCM dispatch unavailable", { status: 503 });
   }
-  const { data, error } = await db.rpc("claim_jobs");
-  if (error) return new Response("Queue unavailable", { status: 503 });
-  const pending = new Set<string>();
-  const done = new Set<string>();
-  for (let i = 0; i < data.length; i += 100) {
-    const batch = data.slice(i, i + 100);
-    const response = await fetch("https://exp.host/--/api/v2/push/send", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + Deno.env.get("EXPO_ACCESS_TOKEN"),
-      },
-      body: JSON.stringify(
-        batch.map((r: any) => ({
-          to: r.token,
-          title: "rajscalper88",
-          body: r.body,
-          channelId: "updates",
-          data: { screen: "inbox" },
-        })),
-      ),
-    });
-    if (!response.ok) return new Response("Push unavailable", { status: 502 });
-    const tickets = (await response.json()).data;
-    for (const [j, r] of batch.entries()) {
-      if (tickets[j]?.status === "ok") {
-        const { error } = await db
-          .from("delivery_receipts")
-          .insert({ ticket: tickets[j].id, device: r.device, job: r.job });
-        if (error) pending.add(r.job);
-        else done.add(r.job);
-      } else if (tickets[j]?.details?.error === "DeviceNotRegistered") {
-        await db.from("push_tokens").delete().eq("token", r.token);
-        done.add(r.job);
-      } else pending.add(r.job);
-    }
-  }
-  const ids = [...done].filter((id) => !pending.has(id));
-  if (ids.length) {
-    const { error } = await db
-      .from("delivery_jobs")
-      .update({ sent: new Date().toISOString() })
-      .in("id", ids);
-    if (error) return new Response("Retry", { status: 503 });
-  }
-  return Response.json({ accepted: ids.length });
 });

@@ -26,15 +26,15 @@ Android requires both Supabase public environment variables. Restart Metro after
 update public.roles set role='ADMIN' where user_id='VERIFIED_USER_UUID' returning user_id,role;
 ```
 
-4. Sign in again. Use Plans Setup to set group mappings, names, benefits and prices in rupees. A duration of zero means lifetime. Disable obsolete price options to preserve historical purchases. Configure the UPI ID, QR and bank details under Settings. Confirm the QR recipient independently.
+4. Create a group and publish one or more offers in Plans Setup. Enter the final payable price in rupees and the exact number of days.
 5. Test with a separate member. Pay outside the app, enter the exact amount and transaction date, submit proof and inspect the pending record. In Dashboard, compare the reference with actual bank credit before approval. Same-tier renewals append time. Changing tier immediately replaces the previous term. A lifetime term requires explicit revocation before replacement.
 6. Test private groups with an eligible, expired and disabled account. Verify signed proof access, notification delivery, account switching, expiry, rejection and renewal on a physical device. Pull to refresh after changes. The database enforces term expiry on each new request.
 
 ## Notifications and reminders
 
-Members register directly with email and password. Configure the EAS project and Android FCM v1 credentials, including a GOOGLE_SERVICES_JSON file environment variable for native builds. Enable Expo push access-token security. Store EXPO_ACCESS_TOKEN and a random high-entropy DISPATCH_SECRET in Supabase Edge Function secrets. Deploy with supabase functions deploy dispatch. The dispatcher uses the x-dispatch-secret header in place of user JWTs. Never embed that value in the app.
+Android uses native FCM tokens via Expo Notifications. Build with google-services.json or GOOGLE_SERVICES_JSON. In Supabase Edge Function secrets set FIREBASE_SERVICE_ACCOUNT to a dedicated Firebase messaging sender JSON for rajscalper88 and DISPATCH_SECRET to a random high-entropy value. Keep both server-side. Deploy dispatch with the Supabase CLI. The function verifies the x-dispatch-secret header before claiming jobs.
 
-Enable Cron, Vault and pg_net on staging. Create Vault secrets dispatch_url (the full HTTPS URL of the deployed dispatch function) and dispatch_secret (same value as DISPATCH_SECRET). Run supabase/schedule.sql once. Confirm scheduled jobs succeed. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. A push ticket indicates acceptance only. The dispatcher checks receipts after 15 minutes and skips recorded device tickets on retry. Validate receipts on staging before rollout.
+Enable Cron, Vault and pg_net on staging. Create Vault secrets dispatch_url (the full HTTPS URL of the deployed dispatch function) and dispatch_secret (same value as DISPATCH_SECRET). Run supabase/schedule.sql once. Confirm scheduled jobs succeed. Use Profile to register a phone. Delivery jobs retry transient failures with a five-minute lease. FCM acceptance is recorded per device. Acceptance does not establish delivery. Check push taps with the app closed and in the foreground.
 
 ## Android releases
 
@@ -53,7 +53,7 @@ The local Node test starts PGlite with minimal Auth and Storage fixtures. It exe
 
 - Core flows include email and password sign-in, database role checks, post and signal publishing, group targeting, reactions, flat comments, manual approval, subscriptions, server analytics and notifications.
 - Optional email recovery, full media moderation, per-device receipts and advanced alert presentation need further work.
-- Feed, payment history and admin directory use 50-row pages. The admin directory applies search and filters before pagination. Deploy migration 20261218000800 before updating the app. Feed search filters loaded pages. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
+- Feed, payment history and admin directory use 50-row pages. The admin directory applies search and filters before pagination. Run all migrations before updating the app. Feed search filters loaded pages. Verify image content server-side and rate limits before production. Do not use real customer data until hosted policies, backups, privacy, billing, release and distribution requirements are reviewed.
 - For rollback, keep a database backup before each migration. Restore to staging first and verify payment history. Release a tested forward fix or restore the prior app build with a compatible schema. Avoid resetting a live database.
 
 ## Version 0.2 member access
@@ -66,12 +66,13 @@ For a standalone responsive design preview, open web/index.html in a browser. It
 
 Only verified sessions can open dashboards. Assign the first administrator by verified Auth UUID in the database. Configure payment details, plans and group mappings before taking payments. Pending payments alert administrators. The Android app has no practice login or role switch.
 
-## Group management in Android 0.6
 
-Admins can open **Manage groups** on Dashboard or Settings. Create a group, enter prices in rupees and set its visibility. The discount price is the final amount. Leave it blank for no offer. Existing groups keep an unpublished price until it is set. Plan checkout amounts, transaction records and subscription terms are independent of group display prices.
+## Group subscriptions in Android 0.7
 
-Link the group to the intended plans in **Plans Setup → Included groups**. A new group starts with no access mappings. Deactivation pauses access and broadcasts while preserving mappings. Turning off listing hides an active group from nonmembers. An inactive unused group can be deleted only when no linked records reference it.
+Apply 20261219045437_group_subscriptions.sql before installing version 9. Upgrade all clients together. Earlier group price writes and direct plan grants are disabled.
 
-**New broadcast → Groups** uses the same catalog. Counts are eligible enabled accounts per group. A person eligible through several target groups receives one feed item and one inbox entry when notifications are enabled. Realtime refreshes the catalog on changes, with a 20-second polling fallback for active screens. Updates from stale editors are rejected.
-
-Apply the group_catalog migration before distributing 0.6. Use 0.6 for group creation because earlier clients do not supply the required original price.
+- Open Manage groups to create or update a profile and its optional private image. Deactivation pauses access without altering dates. Existing free community links stay free. New groups are private.
+- Under Plans Setup select a group or assign an old unassigned plan. Check price and validity before saving. A period suggests a day count, which is editable. Monthly, quarterly, half-yearly and yearly initially use 30, 90, 180 and 365 days. A custom plan requires explicit days. Pausing an offer stops new purchases.
+- Each save creates an option snapshot. Pending payments reference the old option, including group, amount, title and duration. Old bundle subscriptions continue to use their original mappings. The previous group-level price columns remain archival.
+- Members choose Groups → View plans, follow the external payment instructions and submit proof. Check the actual bank transaction before approving in Payments. Approval starts access immediately or appends it to the last paid term for this group. Rejection requires a reason.
+- Group broadcasts use the union of eligible members. Device dispatch rechecks eligibility at claim time. A tap loads the post under the current session's access rules. Delivery jobs expire after one day.

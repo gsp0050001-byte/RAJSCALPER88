@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Price, useCatalog } from "./groups";
+import { useCatalog } from "./groups";
 import { useLayer } from "../hooks/navigation";
 import { Badge, Metrics } from "../components/trading";
 import { register } from "../services/push";
@@ -7,8 +7,14 @@ import { result } from "../services/db";
 import { useEffect, useState } from "react";
 import { B, T, Card, Row, Photo } from "../components/ui";
 import { db, upload } from "../services/db";
-import { useFields, useRows, cash, confirmAction } from "../hooks/data";
-export function Groups({ open }: { open: (id: string) => void }) {
+import { useFields, useRows, cash } from "../hooks/data";
+export function Groups({
+  open,
+  plans,
+}: {
+  plans: (id: string) => void;
+  open: (id: string) => void;
+}) {
   const { rows, state } = useCatalog();
   const { v: query, field: input } = useFields();
   const [members, show] = useState("");
@@ -49,7 +55,16 @@ export function Groups({ open }: { open: (id: string) => void }) {
             />
           </Row>
           {!!g.description && <T>{g.description}</T>}
-          <Price group={g} />
+          {!!g.image_path && (
+            <Photo bucket="group-images" path={g.image_path} />
+          )}
+          {!g.is_free && (
+            <B
+              label={g.member ? "Subscription & renewal" : "View plans"}
+              primary={!g.member}
+              on={() => plans(g.id)}
+            />
+          )}
           {g.member ? (
             <>
               <B
@@ -81,7 +96,7 @@ export function Profile({ uid }: { uid: string }) {
   const { rows, state, run } = useRows("profiles"),
     user = rows[0],
     { v, field } = useFields(),
-    terms = useRows("subscriptions", "*,plan_options(plans(name))"),
+    terms = useRows("subscriptions", "*,plan_options(title,groups(name))"),
     groups = useCatalog();
   if (!user) return state;
   const save = (values: any) =>
@@ -106,7 +121,7 @@ export function Profile({ uid }: { uid: string }) {
         .filter((t) => !t.ended)
         .map((t) => (
           <T key={t.id}>
-            {t.plan_options?.plans?.name} ·{" "}
+            {t.plan_options?.groups?.name} · {t.plan_options?.title} ·{" "}
             {new Date(t.starts).toLocaleDateString()} –{" "}
             {t.expires ? new Date(t.expires).toLocaleDateString() : "Lifetime"}
           </T>
@@ -163,7 +178,6 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
     }),
     groupList = useCatalog(),
     tiers = useRows("plans"),
-    options = useRows("plan_options", "*,plans(name)"),
     payments = useRows("payment_requests");
   const summary = useRows("dashboard");
   const metrics: Record<string, number> = summary.rows[0]?.metrics || {};
@@ -201,24 +215,26 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
       <T bold>Plan</T>
       <Row>
         <B label="All plans" primary={!tierFilter} on={() => setTier("")} />
-        {tiers.rows.map((t) => (
-          <B
-            key={t.id}
-            label={t.name}
-            primary={tierFilter === t.name}
-            on={() => setTier(t.name)}
-          />
-        ))}
+        {tiers.rows
+          .filter((t) => t.group_id)
+          .map((t) => (
+            <B
+              key={t.id}
+              label={
+                (groupList.rows.find((g) => g.id === t.group_id)?.name || "") +
+                " · " +
+                t.name
+              }
+              primary={tierFilter === t.id}
+              on={() => setTier(t.id)}
+            />
+          ))}
       </Row>
       {field("search", "Search name, email or plan")}
       {state}
       {rows.map((p) => {
         const term = p,
           tier = p.tier;
-        const plan = (opt: string | null) =>
-          confirmAction("Change membership for " + p.name + "?", () =>
-            run(db.rpc("change_plan", { member: p.id, opt })),
-          );
         return (
           <Card key={p.id}>
             <T bold>
@@ -280,21 +296,6 @@ export function Admin({ dashboard = false }: { dashboard?: boolean }) {
                     )
                   }
                 />
-                {options.rows
-                  .filter((o) => o.enabled)
-                  .map((o) => (
-                    <B
-                      key={o.id}
-                      label={
-                        "Grant / extend " +
-                        o.plans.name +
-                        " · " +
-                        (o.months ? o.months + " mo" : "Lifetime")
-                      }
-                      on={() => plan(o.id)}
-                    />
-                  ))}
-                <B label="Revoke premium" on={() => plan(null)} />
                 {payments.rows
                   .filter((r) => r.user_id === p.id)
                   .map((r) => (

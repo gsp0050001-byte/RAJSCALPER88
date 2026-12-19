@@ -22,7 +22,8 @@ test("membership, RLS, private proof and serialized decisions", async () => {
  alter table storage.objects enable row level security;
  grant select,insert on storage.objects to authenticated;`);
     for (const f of readdirSync("supabase/migrations").sort())
-      await run(readFileSync("supabase/migrations/" + f, "utf8"));
+      if (!f.endsWith("_group_subscriptions.sql"))
+        await run(readFileSync("supabase/migrations/" + f, "utf8"));
     assert.equal(
       await value(
         "select has_function_privilege('anon','public.dashboard()','execute')",
@@ -410,6 +411,134 @@ test("membership, RLS, private proof and serialized decisions", async () => {
         `select count(*) from claim_jobs() where body='New broadcast'`,
       )) > 0,
       true,
+    );
+    const migration = readdirSync("supabase/migrations").find((x) =>
+      x.endsWith("_group_subscriptions.sql"),
+    );
+    await run(readFileSync("supabase/migrations/" + migration, "utf8"));
+    assert.equal(
+      await value("select count(*) from payment_requests"),
+      paymentsBefore,
+    );
+    await login(admin);
+    const createGroup = () =>
+      value(
+        "insert into groups(name) values(gen_random_uuid()::text) returning id",
+      );
+    const a = await createGroup(),
+      b = await createGroup();
+    await run(
+      `insert into storage.objects values('group-images','portrait');update groups set image_path='portrait' where id='${a}'`,
+    );
+    for (const [kind, days] of Object.entries({
+      Monthly: 30,
+      Quarterly: 90,
+      "Half-Yearly": 180,
+      Yearly: 365,
+    })) {
+      await run(
+        `select save_plan(null,null,'${a}','${kind}','','${kind}',${days},1000,null,true)`,
+      );
+    }
+    const save = (g, p = "null", amount = 900) =>
+      `select save_plan(${p},1,'${g}','Member','Access','Custom',17,1000,${amount},true)`;
+    await assert.rejects(run(save(a, "null", 1100)), /Invalid/);
+    const pa = await value(save(a)),
+      pb = await value(save(b));
+    await login(user);
+    assert.equal(
+      await value(`select count(*) from plans where group_id='${a}'`),
+      5,
+    );
+    assert.equal(
+      await value(`select image_path from group_directory() where id='${a}'`),
+      "portrait",
+    );
+    await assert.rejects(
+      run("insert into storage.objects values('group-images','invalid')"),
+      /row-level/,
+    );
+    await assert.rejects(run(save(a)), /Forbidden/);
+    await assert.rejects(
+      run("select change_plan(auth.uid(),null)"),
+      /permission/,
+    );
+    await run("select register_device(repeat('a',120))");
+    const purchase = async (p, amount, ref) => {
+      await run(
+        `insert into storage.objects values('proofs','${user}/${ref}')`,
+      );
+      return value(
+        `select submit_payment(id,${amount},'${ref}',current_date,'${user}/${ref}') from plan_options where plan_id='${p}' and enabled`,
+      );
+    };
+    const first = await purchase(pa, 900, "First123"),
+      second = await purchase(pb, 900, "Second123");
+    assert.equal(await value(`select joined('${a}')`), false);
+    await login(admin);
+    await run(save(a, "'" + pa + "'", 800));
+    await run(`update groups set name='Renamed room' where id='${a}'`);
+    for (const id of [first, second])
+      await run(`select decide_payment('${id}',true)`);
+    await login(user);
+    assert.equal(await value(`select joined('${a}') and joined('${b}')`), true);
+    assert.equal(
+      await value(`select amount from payment_requests where id='${first}'`),
+      900,
+    );
+    const renewal = await purchase(pa, 800, "Renew123");
+    await login(admin);
+    await run(`select decide_payment('${renewal}',true)`);
+    assert.equal(
+      await value(
+        `select r.starts=f.expires and r.expires=f.starts+interval '34 days' from subscriptions r,subscriptions f where r.payment_id='${renewal}' and f.payment_id='${first}'`,
+      ),
+      true,
+    );
+    await assert.rejects(run(save(a, "'" + pa + "'", 700)), /changed/);
+    await run(
+      `select save_plan('${pa}',2,'${b}','Moved','Access','Monthly',30,1200,null,false)`,
+    );
+    await login(user);
+    assert.equal(await value(`select joined('${a}')`), true);
+    assert.equal(await value(`select count(*) from plans where id='${pa}'`), 0);
+    await login(admin);
+    await run(`update groups set enabled=false where id='${a}'`);
+    await login(user);
+    assert.equal(await value(`select joined('${a}')`), false);
+    await login(admin);
+    await run(`update groups set enabled=true where id='${a}'`);
+    assert.equal(
+      await value(`select member_count from group_directory() where id='${a}'`),
+      1,
+    );
+    const multi = await value(
+      `select send_broadcast('Groups','{}','{"title":"Update","body":"Both"}',array['${a}','${b}']::uuid[],'',false)`,
+    );
+    await run("reset role");
+    assert.equal(
+      await value(
+        `select count(*) from notifications where post_id='${multi}'`,
+      ),
+      1,
+    );
+    assert.equal(
+      await value(
+        `select count(*) from claim_fcm() where post_id='${multi}' and token=repeat('a',120)`,
+      ),
+      1,
+    );
+    await run(
+      `update subscriptions set starts=now()-interval '18 days',expires=now()-interval '1 day' where payment_id in ('${first}','${second}','${renewal}');update delivery_jobs set available=now()`,
+    );
+    assert.equal(
+      await value(`select count(*) from claim_fcm() where post_id='${multi}'`),
+      0,
+    );
+    await login(user);
+    assert.equal(
+      await value(`select count(*) from posts where id='${multi}'`),
+      0,
     );
   } finally {
     await db.close();

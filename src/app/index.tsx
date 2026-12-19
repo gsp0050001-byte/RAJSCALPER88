@@ -155,8 +155,10 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
           : "Billing";
   const [target, showTarget] = useState<any>(null);
   useEffect(() => {
-    const stop = observeNotifications(uid, () => {
+    const stop = observeNotifications(uid, (postId) => {
       go("Notifications");
+      if (postId)
+        showTarget({ id: postId, post_id: postId, message: "Broadcast" });
       refresh();
     });
     const channel = db
@@ -182,6 +184,8 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         () => {
           for (const key of [
             "group_catalog",
+            "plan_options",
+            "dashboard",
             "search_members",
             "plans",
             "posts",
@@ -370,6 +374,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         )}
         {page === "Groups" && (
           <Groups
+            plans={(id) => go("Plans", id)}
             open={(id) => {
               go("Feed", id);
             }}
@@ -390,11 +395,20 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         {admin && page === "Group management" && (
           <GroupManagement
             top={() => list.current?.scrollTo({ y: 0, animated: false })}
-            plans={() => go("Plans Setup")}
+            uid={uid}
+            plans={(id) => go("Plans Setup", id)}
           />
         )}
         {page === "Users" && <Admin />}
-        {page.startsWith("Plans") && <Plans uid={uid} admin={admin} />}
+        {page.startsWith("Plans") && (
+          <Plans
+            key={page + group}
+            initial={group}
+            top={() => list.current?.scrollTo({ y: 0, animated: false })}
+            uid={uid}
+            admin={admin}
+          />
+        )}
         {page === "Profile" && (
           <>
             <Profile uid={uid} />

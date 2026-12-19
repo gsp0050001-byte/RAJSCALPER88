@@ -7,13 +7,14 @@ import {
   Section,
   Toggle,
   Field,
+  Photo,
   Card,
   Row,
   usePalette,
 } from "../components/ui";
 import { Badge, Chips } from "../components/trading";
-import { db, result } from "../services/db";
-import { prices } from "../services/pricing";
+import { db, result, upload } from "../services/db";
+
 import { confirmAction, cash } from "../hooks/data";
 import { useLayer } from "../hooks/navigation";
 
@@ -22,7 +23,9 @@ type Pricing = {
   discount_price: number | null;
   discount_percent: number;
 };
-export type Group = Pricing & {
+export type Group = {
+  image_path: string | null;
+  is_free: boolean;
   id: string;
   name: string;
   description: string;
@@ -42,7 +45,7 @@ export function useCatalog() {
       for (;;) {
         const page: Group[] = await result(
           db
-            .rpc("group_catalog")
+            .rpc("group_directory")
             .order("name")
             .order("id")
             .range(rows.length, rows.length + 199),
@@ -103,15 +106,14 @@ export const countLabel = (g: Group) =>
   g.member_count === null
     ? ""
     : g.member_count + " " + (g.member_count === 1 ? "member" : "members");
-function rupees(n: number | null | undefined) {
-  return n == null ? "" : String(n / 100);
-}
 type Editor = { group?: Group };
 export function GroupManagement({
   plans,
+  uid,
   top,
 }: {
-  plans: () => void;
+  plans: (id?: string) => void;
+  uid: string;
   top: () => void;
 }) {
   const { rows, state, run, loading, failed } = useCatalog(),
@@ -121,16 +123,14 @@ export function GroupManagement({
     [editor, edit] = useState<Editor | null>(null);
   const [name, setName] = useState(""),
     [description, describe] = useState(""),
-    [original, price] = useState(""),
-    [discount, offer] = useState("");
+    [image, setImage] = useState("");
   const [enabled, enable] = useState(true),
     [visible, list] = useState(true);
   useLayer(!!editor, () => edit(null));
   function start(group?: Group) {
     setName(group?.name ?? "");
     describe(group?.description ?? "");
-    price(rupees(group?.original_price));
-    offer(rupees(group?.discount_price));
+    setImage(group?.image_path ?? "");
     enable(group?.enabled ?? true);
     list(group?.visible ?? true);
     top();
@@ -170,33 +170,15 @@ export function GroupManagement({
   }
   if (editor) {
     const g = editor.group;
-    let preview: Pricing | undefined,
-      problem = "";
-    try {
-      preview = prices(original, discount);
-    } catch (e: any) {
-      problem = e.message;
-    }
     const save = async () => {
       if (!name.trim() || name.trim().length > 100)
         throw Error("Enter a group name of 1 to 100 characters.");
       if (description.trim().length > 2000)
         throw Error("Keep the description within 2,000 characters.");
-      if (
-        !preview &&
-        !(
-          g &&
-          g.original_price === null &&
-          !original.trim() &&
-          !discount.trim()
-        )
-      )
-        throw Error(problem);
       await persist(g, {
         name: name.trim(),
         description: description.trim(),
-        original_price: preview?.original_price ?? null,
-        discount_price: preview?.discount_price ?? null,
+        image_path: image || null,
         enabled,
         visible,
       });
@@ -214,7 +196,7 @@ export function GroupManagement({
         <Section
           icon={g ? "create-outline" : "people-outline"}
           title={g ? "Edit group" : "Create group"}
-          description="Prices are in rupees. Plans determine access and checkout amounts."
+          description="Manage the group profile. Set prices and validity in Plans Setup."
         />
         <T bold>Group name</T>
         <Field label="Group name" value={name} on={setName} />
@@ -225,20 +207,14 @@ export function GroupManagement({
           on={describe}
           multiline
         />
-        <T bold>Original price (₹)</T>
-        <Field label="Original price" value={original} on={price} number />
-        <T bold>Discount price (₹)</T>
-        <Field
-          label="Optional final price"
-          value={discount}
-          on={offer}
-          number
+        {!!image && <Photo bucket="group-images" path={image} />}
+        <B
+          label={image ? "Replace group image" : "Upload group image"}
+          on={async () =>
+            setImage((await upload("group-images", uid)) || image)
+          }
         />
-        {preview ? (
-          <Price group={preview} />
-        ) : (
-          !!(original || discount) && <T color={c.red}>{problem}</T>
-        )}
+        {!!image && <B label="Remove image" on={() => setImage("")} />}
         <Toggle label="Active" value={enabled} on={() => enable(!enabled)} />
         <T color={c.muted} size={13}>
           Inactive groups pause access and broadcasts. Memberships are retained.
@@ -259,10 +235,10 @@ export function GroupManagement({
         <Section
           icon="people-outline"
           title={active + " active · " + (rows.length - active) + " inactive"}
-          description="Set group pricing here and manage access in Plans Setup."
+          description="Manage group profiles, availability and subscription plans."
         />
         <B primary label="＋ Create group" on={() => start()} />
-        <B label="Manage plan access" on={plans} />
+        <B label="Manage plan access" on={() => plans()} />
       </Card>
       <Field label="Search groups or descriptions" value={search} on={find} />
       <Chips items={["All", "Active", "Inactive"]} value={status} on={filter} />
@@ -285,7 +261,10 @@ export function GroupManagement({
               {g.name}
             </T>
             {!!g.description && <T color={c.muted}>{g.description}</T>}
-            <Price group={g} />
+            {!!g.image_path && (
+              <Photo bucket="group-images" path={g.image_path} />
+            )}
+            {!g.is_free && <B label="Manage plans" on={() => plans(g.id)} />}
             <View style={{ gap: 8 }}>
               <B primary label="Edit group" on={() => start(g)} />
               <B
@@ -307,36 +286,6 @@ export function GroupManagement({
                   )
                 }
               />
-              {!g.enabled && (
-                <B
-                  label="Delete unused group"
-                  on={() =>
-                    confirmAction(
-                      "Permanently remove " +
-                        g.name +
-                        "? Linked groups cannot be removed.",
-                      async () => {
-                        const removed = await run(
-                          db
-                            .from("groups")
-                            .delete()
-                            .eq("id", g.id)
-                            .eq("revision", g.revision)
-                            .eq("enabled", false)
-                            .select("id")
-                            .maybeSingle(),
-                        );
-                        if (!removed)
-                          throw Error("Group changed. Refresh and try again.");
-                        ToastAndroid.show(
-                          "Unused group removed",
-                          ToastAndroid.SHORT,
-                        );
-                      },
-                    )
-                  }
-                />
-              )}
             </View>
           </Card>
         ))}

@@ -1,5 +1,5 @@
 import * as Notifications from "expo-notifications";
-import Constants from "expo-constants";
+
 import * as Secure from "expo-secure-store";
 import { db, result } from "./db";
 Notifications.setNotificationHandler({
@@ -13,16 +13,11 @@ Notifications.setNotificationHandler({
 export async function register(enable: boolean, ask = true) {
   if (!enable) {
     const old = await Secure.getItemAsync("push-device");
-    if (old)
+    if (old && !old.includes("["))
       await result(db.rpc("register_device", { device: old, remove: true }));
     await Secure.deleteItemAsync("push-device");
     return;
   }
-  const projectId =
-    Constants.easConfig?.projectId ||
-    Constants.expoConfig?.extra?.eas?.projectId;
-  if (!projectId)
-    throw Error("Push requires EAS project and Android FCM configuration");
   await Notifications.setNotificationChannelAsync("updates", {
     name: "Updates",
     importance: Notifications.AndroidImportance.HIGH,
@@ -30,16 +25,18 @@ export async function register(enable: boolean, ask = true) {
   if (!ask && !(await Notifications.getPermissionsAsync()).granted) return;
   if (ask && !(await Notifications.requestPermissionsAsync()).granted)
     throw Error("Notification permission required");
-  const device = (await Notifications.getExpoPushTokenAsync({ projectId }))
-    .data;
+  const device = (await Notifications.getDevicePushTokenAsync()).data;
   const old = await Secure.getItemAsync("push-device");
-  if (old && old !== device)
+  if (old && !old.includes("[") && old !== device)
     await result(db.rpc("register_device", { device: old, remove: true }));
   await result(db.rpc("register_device", { device }));
   await Secure.setItemAsync("push-device", device);
 }
 
-export function observeNotifications(uid: string, open: () => void) {
+export function observeNotifications(
+  uid: string,
+  open: (postId?: string) => void,
+) {
   let active = true;
   async function sync(ask: boolean) {
     const { data } = await db
@@ -58,7 +55,8 @@ export function observeNotifications(uid: string, open: () => void) {
       r.notification.request.content.data?.screen !== "inbox"
     )
       return;
-    open();
+    const id = r.notification.request.content.data.postId;
+    open(typeof id === "string" ? id : undefined);
     void Notifications.clearLastNotificationResponseAsync().catch(() => {});
   };
   const received =
