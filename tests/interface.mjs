@@ -698,17 +698,19 @@ test("Upload type comes from actual JPEG, WebP or PNG bytes", () => {
 test("Upload keeps original bytes, canonical MIME and owner path, rejects oversize files and handles cancellation", async () => {
   let selected, options, saved;
   const payload = Uint8Array.from(readFileSync("assets/trading.png")).buffer;
+  let sends = 0;
   const storage = {
     from(bucket) {
       return {
         async upload(path, bytes, opts) {
+          sends++;
           saved = { bucket, path, bytes, opts };
           return { error: null };
         },
       };
     },
   };
-  const { upload } = load("src/services/db.ts", {
+  const { upload, pickImage, saveImage } = load("src/services/db.ts", {
     "expo-image-picker": {
       launchImageLibraryAsync: async (o) => {
         options = o;
@@ -728,7 +730,17 @@ test("Upload keeps original bytes, canonical MIME and owner path, rejects oversi
       { uri: "local", mimeType: "image/jpeg", fileSize: payload.byteLength },
     ],
   };
-  const path = await upload("charts", "owner");
+  await pickImage("charts", "owner");
+  const draft = await pickImage("charts", "owner");
+  assert.equal(sends, 0);
+  const [path, second] = await Promise.all([
+    saveImage(draft),
+    saveImage(draft),
+  ]);
+  assert.equal(second, path);
+  assert.equal(await saveImage(draft), path);
+  assert.equal(await saveImage("existing-path"), "existing-path");
+  assert.equal(sends, 1);
   assert.match(path, /^owner\/.+\.png$/);
   assert.equal(options.quality, 1);
   assert.equal(options.allowsEditing, false);
@@ -738,4 +750,44 @@ test("Upload keeps original bytes, canonical MIME and owner path, rejects oversi
   selected.assets[0].fileSize = 17 * 1024 * 1024;
   await assert.rejects(upload("charts", "owner"), /16 MB/);
   await assert.rejects(upload("avatars", "owner"), /5 MB/);
+});
+
+test("An ambiguous upload retry uses the same path and only accepts identical bytes", async () => {
+  const payload = new Uint8Array([255, 216, 255, 224]).buffer;
+  let downloaded = payload;
+  const paths = [];
+  const storage = {
+    from: () => ({
+      async upload(path) {
+        paths.push(path);
+        return paths.length === 1
+          ? { error: { message: "timeout" } }
+          : { error: { message: "already exists", statusCode: "409" } };
+      },
+      async createSignedUrl() {
+        return { data: { signedUrl: "signed" } };
+      },
+    }),
+  };
+  const { pickImage } = load("src/services/db.ts", {
+    "expo-image-picker": {
+      launchImageLibraryAsync: async () => ({ assets: [{ uri: "local" }] }),
+    },
+    "react-native": { AppState: { addEventListener() {} } },
+    "@supabase/supabase-js": { createClient: () => ({ storage }) },
+    "./media": load("src/services/media.ts", {}),
+    fetch: async (url) => ({
+      ok: true,
+      arrayBuffer: async () => (url === "signed" ? downloaded : payload),
+    }),
+  });
+  const draft = await pickImage("charts", "owner");
+  await assert.rejects(draft.save(), /Upload failed/);
+  assert.equal(await draft.save(), paths[0]);
+  assert.equal(paths[1], paths[0]);
+  downloaded = new Uint8Array([255, 216, 255, 225]).buffer;
+  const other = await pickImage("charts", "owner");
+  await assert.rejects(other.save(), /Upload failed/);
+  await assert.rejects(other.save(), /Upload failed/);
+  assert.equal(paths[2], paths[3]);
 });

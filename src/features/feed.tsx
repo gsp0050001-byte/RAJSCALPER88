@@ -14,7 +14,7 @@ import {
   Toggle,
   Section,
 } from "../components/ui";
-import { db, upload } from "../services/db";
+import { db, pickImage, saveImage, type Draft } from "../services/db";
 import { useRows, useFields, confirmAction } from "../hooks/data";
 const statuses = [
   "Active",
@@ -119,7 +119,7 @@ function EditChart({
   original?: string;
   run: (q: PromiseLike<unknown>) => Promise<unknown>;
 }) {
-  const [preview, setPreview] = useState("");
+  const [preview, setPreview] = useState<string | Draft>("");
   return (
     <>
       <T bold>{preview ? "New chart preview" : "Chart attachment"}</T>
@@ -129,7 +129,7 @@ function EditChart({
       <B
         label={original || preview ? "Choose replacement" : "Attach chart"}
         on={async () => {
-          const next = await upload("charts", uid);
+          const next = await pickImage("charts", uid);
           if (next) setPreview(next);
         }}
       />
@@ -139,13 +139,14 @@ function EditChart({
             label="Save chart"
             primary
             on={async () => {
+              const path = await saveImage(preview);
               const table = db.from("post_images");
               const edit = original
                 ? table
-                    .update({ path: preview })
+                    .update({ path })
                     .eq("post_id", post)
                     .eq("path", original)
-                : table.insert({ post_id: post, path: preview });
+                : table.insert({ post_id: post, path });
               await run(edit.select("id").single());
               setPreview("");
               ToastAndroid.show("Chart saved", ToastAndroid.SHORT);
@@ -425,7 +426,7 @@ export function Composer({
 }) {
   const { v, set, field } = useFields(),
     signal = initialSignal,
-    [image, attach] = useState(""),
+    [image, attach] = useState<string | Draft>(""),
     [sell, side] = useState(false);
   const c = usePalette();
   const { rows, run, state } = useCatalog();
@@ -461,7 +462,7 @@ export function Composer({
       " " +
       (selected.length === 1 ? audience.slice(0, -1) : audience).toLowerCase();
   async function send() {
-    if (uploading) throw Error("Wait for the chart to finish uploading.");
+    if (uploading) throw Error("Wait for the chart preview to load.");
     const title = v.title?.trim(),
       body = v.body?.trim() || "";
     if (!title || title.length > 160)
@@ -509,7 +510,7 @@ export function Composer({
             audience,
             contacts: audience === "Members" ? ids : [],
             targets: audience === "Groups" ? ids : [],
-            chart: image,
+            chart: await saveImage(image),
             trade: signal,
             details: {
               ...v,
@@ -599,7 +600,7 @@ export function Composer({
           on={async () => {
             busy(true);
             try {
-              attach((await upload("charts", uid)) || image);
+              attach((await pickImage("charts", uid)) || image);
             } finally {
               busy(false);
             }

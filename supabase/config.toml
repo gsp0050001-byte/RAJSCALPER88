@@ -2,3 +2,7 @@ project_id = "rajscalper88"
 [functions.dispatch]
 verify_jwt = false
 
+
+[functions.media-cleanup]
+# Authenticated by a dedicated Vault secret. No client-supplied object paths.
+verify_jwt = false

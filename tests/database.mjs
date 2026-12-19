@@ -26,6 +26,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       if (
         !f.endsWith("_group_subscriptions.sql") &&
         !f.endsWith("_private_group_media.sql") &&
+        !f.endsWith("_media_cleanup.sql") &&
         !f.endsWith("_scheduled_fcm_dispatch.sql")
       )
         await run(readFileSync("supabase/migrations/" + f, "utf8"));

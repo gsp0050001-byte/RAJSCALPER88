@@ -16,12 +16,21 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { B, T, usePalette } from "./ui";
-import { db, result } from "../services/db";
+import { db, result, type Draft } from "../services/db";
 import { initial, fit, Point, transform } from "../services/media";
 
-type Props = { bucket: string; path: string; compact?: boolean };
+type Props = { bucket: string; path: string | Draft; compact?: boolean };
 export function Photo(props: Props) {
-  return <Attachment key={props.bucket + "/" + props.path} {...props} />;
+  return (
+    <Attachment
+      key={
+        props.bucket +
+        "/" +
+        (typeof props.path === "string" ? props.path : props.path.path)
+      }
+      {...props}
+    />
+  );
 }
 
 // Sign again for full screen, retries and long-lived feeds. Never persist signed URLs.
@@ -60,6 +69,10 @@ function Remote({
     [uri, setUri] = useState(""),
     [ratio, measure] = useState(0);
   useEffect(() => {
+    if (typeof path !== "string") {
+      setUri(path.uri);
+      return;
+    }
     let active = true;
     result(db.storage.from(bucket).createSignedUrl(path, 60))
       .then((data) => {

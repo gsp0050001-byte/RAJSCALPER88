@@ -13,7 +13,7 @@ import {
   usePalette,
 } from "../components/ui";
 import { Badge, Chips } from "../components/trading";
-import { db, result, upload } from "../services/db";
+import { db, result, pickImage, saveImage, type Draft } from "../services/db";
 
 import { confirmAction, cash } from "../hooks/data";
 import { useLayer } from "../hooks/navigation";
@@ -123,7 +123,7 @@ export function GroupManagement({
     [editor, edit] = useState<Editor | null>(null);
   const [name, setName] = useState(""),
     [description, describe] = useState(""),
-    [image, setImage] = useState("");
+    [image, setImage] = useState<string | Draft>("");
   const [enabled, enable] = useState(true),
     [visible, list] = useState(true);
   useLayer(!!editor, () => edit(null));
@@ -178,7 +178,7 @@ export function GroupManagement({
       await persist(g, {
         name: name.trim(),
         description: description.trim(),
-        image_path: image || null,
+        image_path: (await saveImage(image)) || null,
         enabled,
         visible,
       });
@@ -209,9 +209,9 @@ export function GroupManagement({
         />
         {!!image && <Photo bucket="group-images" path={image} />}
         <B
-          label={image ? "Replace group image" : "Upload group image"}
+          label={image ? "Replace group image" : "Choose group image"}
           on={async () =>
-            setImage((await upload("group-images", uid)) || image)
+            setImage((await pickImage("group-images", uid)) || image)
           }
         />
         {!!image && <B label="Remove image" on={() => setImage("")} />}

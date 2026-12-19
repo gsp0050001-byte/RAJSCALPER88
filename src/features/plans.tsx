@@ -15,7 +15,7 @@ import {
   Section,
   dialog,
 } from "../components/ui";
-import { db, upload } from "../services/db";
+import { db, upload, pickImage, saveImage, type Draft } from "../services/db";
 import { useFields, useRows, cash, confirmAction } from "../hooks/data";
 const periods: Record<string, number> = {
   Monthly: 30,
@@ -176,7 +176,7 @@ export function Plans({
     terms = useRows("subscriptions", "*,plan_options(group_id,title,plan_id)");
   const { v, set, field } = useFields(),
     [opt, choose] = useState<any>(),
-    [proof, attach] = useState(""),
+    [proof, attach] = useState<string | Draft>(""),
     c = usePalette();
   const selected = groups.rows.find((g) => g.id === group);
   const close = () => {
@@ -258,8 +258,8 @@ export function Plans({
             </Row>
             {field("date", "Other date YYYY-MM-DD")}
             <B
-              label={proof ? "Replace screenshot" : "Upload screenshot"}
-              on={async () => attach((await upload("proofs", uid)) || proof)}
+              label={proof ? "Replace screenshot" : "Choose screenshot"}
+              on={async () => attach((await pickImage("proofs", uid)) || proof)}
             />
             {!!proof && (
               <>
@@ -287,7 +287,7 @@ export function Plans({
                         reference: v.ref,
                         paise: Math.round(+v.amount * 100),
                         paid: v.date,
-                        image: proof,
+                        image: await saveImage(proof),
                       }),
                     );
                     close();

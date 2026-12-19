@@ -11,3 +11,11 @@ Run `npm run check`, `npm run lint` and `npm test`. Apply the private_group_medi
 5. Disable network access before loading a new image. Restore connectivity and use Retry. A new access URL should be requested. A signed URL is valid for 60 seconds. Never log or share it.
 6. Verify a locked or expired test member cannot fetch new private chart or cover URLs. An individual post recipient can still see charts on posts addressed directly to them. Test public broadcasts separately.
 7. Inspect only the test object's MIME type and size in Storage. Compare the original and retrieved bytes in a controlled test environment. Do not use customer posts, payment proofs or production account credentials in fixtures.
+
+## v0.8.3 storage maintenance
+
+Chart, group cover and payment proof selections stay local until submission. Each selection shares a single upload promise across repeated saves. If a retry encounters a path conflict, the client checks the stored bytes before accepting the existing file. Separate posts retain separate storage paths and independent access rules.
+
+The hourly media-cleanup job uses a dedicated Vault secret. It accepts no paths from callers. Only private app-generated image keys in charts, group-images, proofs, avatars and qr are considered. Unknown names and objects with inconsistent owners are skipped. Every reference, including disabled groups, soft-deleted posts and historical payments, protects its object.
+
+After 24 hours without an attachment, the database rechecks the object ID and references, then claims at most 40 objects per run. Reference triggers cancel pending candidates or reject a stale save once removal starts. The worker deletes via the Storage API. Failed operations are retried on later runs. Claimed path records are retained to prevent stale references. To pause maintenance, disable only the media-cleanup cron job. Do not delete storage metadata directly.
