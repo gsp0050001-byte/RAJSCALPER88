@@ -1,3 +1,4 @@
+import { Photo } from "../components/Photo";
 import { countLabel, useCatalog } from "./groups";
 import { Levels, Chips } from "../components/trading";
 import { useLayer } from "../hooks/navigation";
@@ -8,7 +9,6 @@ import {
   B,
   Card,
   Row,
-  Photo,
   usePalette,
   Field,
   Toggle,
@@ -108,6 +108,55 @@ export function Feed({
     </>
   );
 }
+function EditChart({
+  post,
+  uid,
+  original,
+  run,
+}: {
+  post: string;
+  uid: string;
+  original?: string;
+  run: (q: PromiseLike<unknown>) => Promise<unknown>;
+}) {
+  const [preview, setPreview] = useState("");
+  return (
+    <>
+      <T bold>{preview ? "New chart preview" : "Chart attachment"}</T>
+      {(preview || original) && (
+        <Photo bucket="charts" path={preview || original!} />
+      )}
+      <B
+        label={original || preview ? "Choose replacement" : "Attach chart"}
+        on={async () => {
+          const next = await upload("charts", uid);
+          if (next) setPreview(next);
+        }}
+      />
+      {preview && (
+        <Row>
+          <B
+            label="Save chart"
+            primary
+            on={async () => {
+              const table = db.from("post_images");
+              const edit = original
+                ? table
+                    .update({ path: preview })
+                    .eq("post_id", post)
+                    .eq("path", original)
+                : table.insert({ post_id: post, path: preview });
+              await run(edit.select("id").single());
+              setPreview("");
+              ToastAndroid.show("Chart saved", ToastAndroid.SHORT);
+            }}
+          />
+          <B label="Cancel change" on={() => setPreview("")} />
+        </Row>
+      )}
+    </>
+  );
+}
 function Post({ p, admin, uid, run }: any) {
   const c = usePalette(),
     s = p.signals,
@@ -156,9 +205,10 @@ function Post({ p, admin, uid, run }: any) {
         </T>
       )}
       {!!p.body && <T>{p.body}</T>}
-      {p.post_images.map((i: any) => (
-        <Photo key={i.path} path={i.path} bucket="charts" />
-      ))}
+      {!edit &&
+        p.post_images.map((i: any) => (
+          <Photo key={i.path} path={i.path} bucket="charts" />
+        ))}
       {s && (
         <Levels
           values={[
@@ -243,6 +293,19 @@ function Post({ p, admin, uid, run }: any) {
           </Row>
           {edit && (
             <>
+              {p.post_images.length ? (
+                p.post_images.map((i: { path: string }) => (
+                  <EditChart
+                    key={i.path}
+                    original={i.path}
+                    uid={uid}
+                    post={p.id}
+                    run={run}
+                  />
+                ))
+              ) : (
+                <EditChart uid={uid} post={p.id} run={run} />
+              )}
               {field("body", "New description")}
               <B
                 label="Update description"
@@ -542,6 +605,7 @@ export function Composer({
             }
           }}
         />
+        {uploading && <T>Preparing original image...</T>}
         {!!image && <Photo bucket="charts" path={image} />}
 
         {!!image && <B label="Remove chart" on={() => attach("")} />}

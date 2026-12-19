@@ -1,3 +1,4 @@
+import { Photo } from "../components/Photo";
 import { useState } from "react";
 import { Text, ToastAndroid, View } from "react-native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +8,6 @@ import {
   Section,
   Toggle,
   Field,
-  Photo,
   Card,
   Row,
   usePalette,

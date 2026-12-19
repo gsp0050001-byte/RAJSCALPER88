@@ -25,6 +25,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       // Supabase Vault and pg_net are checked on the hosted project.
       if (
         !f.endsWith("_group_subscriptions.sql") &&
+        !f.endsWith("_private_group_media.sql") &&
         !f.endsWith("_scheduled_fcm_dispatch.sql")
       )
         await run(readFileSync("supabase/migrations/" + f, "utf8"));
@@ -420,9 +421,21 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       x.endsWith("_group_subscriptions.sql"),
     );
     await run(readFileSync("supabase/migrations/" + migration, "utf8"));
+    await run(
+      readFileSync(
+        "supabase/migrations/20261219143000_private_group_media.sql",
+        "utf8",
+      ),
+    );
     assert.equal(
       await value("select count(*) from payment_requests"),
       paymentsBefore,
+    );
+    assert.equal(
+      await value(
+        "select file_size_limit from storage.buckets where id='charts'",
+      ),
+      16777216,
     );
     await login(admin);
     const createGroup = () =>
@@ -434,6 +447,11 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     await run(
       `insert into storage.objects values('group-images','portrait');update groups set image_path='portrait' where id='${a}'`,
     );
+    const coverCount = () =>
+      value(
+        "select count(*) from storage.objects where bucket_id='group-images' and name='portrait'",
+      );
+    assert.equal(await coverCount(), 1);
     for (const [kind, days] of Object.entries({
       Monthly: 30,
       Quarterly: 90,
@@ -488,6 +506,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     };
     const first = await purchase(pa, 900, "First123"),
       second = await purchase(pb, 900, "Second123");
+    assert.equal(await coverCount(), 0);
     assert.equal(await value(`select joined('${a}')`), false);
     await login(admin);
     await run(save(a, "'" + pa + "'", 800));
@@ -495,6 +514,7 @@ test("membership, RLS, private proof and serialized decisions", async () => {
     for (const id of [first, second])
       await run(`select decide_payment('${id}',true)`);
     await login(user);
+    assert.equal(await coverCount(), 1);
     assert.equal(await value(`select joined('${a}') and joined('${b}')`), true);
     assert.equal(
       await value(`select amount from payment_requests where id='${first}'`),
@@ -526,8 +546,25 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       await value(`select member_count from group_directory() where id='${a}'`),
       1,
     );
+    await run(
+      `insert into storage.objects values('charts','${admin}/legacy'),('charts','${admin}/new.png')`,
+    );
     const multi = await value(
-      `select send_broadcast('Groups','{}','{"title":"Update","body":"Both"}',array['${a}','${b}']::uuid[],'',false)`,
+      `select send_broadcast('Groups','{}','{"title":"Update","body":"Both"}',array['${a}','${b}']::uuid[],'${admin}/legacy',false)`,
+    );
+    const visibleCharts = () =>
+      value("select count(*) from storage.objects where bucket_id='charts'");
+    await login(user);
+    assert.equal(await visibleCharts(), 1);
+    await login(admin);
+    await run(
+      `update post_images set path='${admin}/new.png' where post_id='${multi}'`,
+    );
+    await login(user);
+    assert.equal(await visibleCharts(), 1);
+    assert.equal(
+      await value("select name from storage.objects where bucket_id='charts'"),
+      admin + "/new.png",
     );
     await run("reset role");
     assert.equal(
@@ -550,6 +587,8 @@ test("membership, RLS, private proof and serialized decisions", async () => {
       0,
     );
     await login(user);
+    assert.equal(await visibleCharts(), 0);
+    assert.equal(await coverCount(), 0);
     assert.equal(
       await value(`select count(*) from posts where id='${multi}'`),
       0,

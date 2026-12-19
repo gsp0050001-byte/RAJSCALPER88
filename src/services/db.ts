@@ -1,3 +1,4 @@
+import { imageType } from "./media";
 import "react-native-url-polyfill/auto";
 import { createClient, processLock } from "@supabase/supabase-js";
 import * as Secure from "expo-secure-store";
@@ -54,20 +55,35 @@ export async function result(q: PromiseLike<any>) {
 export async function upload(bucket: string, uid: string) {
   const pick = await Picker.launchImageLibraryAsync({
     mediaTypes: ["images"],
-    quality: 0.85,
+    quality: 1,
+    allowsEditing: false,
   });
   if (pick.canceled) return;
   const a = pick.assets[0],
-    file = await (await fetch(a.uri)).arrayBuffer();
-  if (file.byteLength > 5242880)
-    throw Error("Please choose an image under 5 MB");
+    limit = bucket === "charts" ? 16 : 5;
+  const checkSize = (bytes: number) => {
+    if (bytes > limit * 1024 * 1024)
+      throw Error("Choose an image up to " + limit + " MB.");
+  };
+  checkSize(a.fileSize ?? 0);
+  const file = await (await fetch(a.uri)).arrayBuffer();
+  checkSize(file.byteLength);
+  const contentType = imageType(file);
   const path =
-    uid + "/" + Date.now() + "-" + Math.random().toString(36).slice(2);
-  await result(
-    db.storage
-      .from(bucket)
-      .upload(path, file, { contentType: a.mimeType || "image/jpeg" }),
-  );
+    uid +
+    "/" +
+    Date.now() +
+    "-" +
+    Math.random().toString(36).slice(2) +
+    "." +
+    contentType.slice(6);
+  const { error } = await db.storage
+    .from(bucket)
+    .upload(path, file, { contentType, upsert: false });
+  if (error)
+    throw Error(
+      "Upload failed. Check your connection and access, then try again.",
+    );
   return path;
 }
 

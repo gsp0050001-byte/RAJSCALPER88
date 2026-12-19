@@ -5,16 +5,13 @@ import {
   View,
   Pressable,
   TextInput,
-  Image,
   Modal,
   ScrollView,
   Switch,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useState, ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import * as Secure from "expo-secure-store";
-import { db, result } from "../services/db";
 export const usePrefs = create<{ mode: string; set: (s: string) => void }>(
   (set) => ({
     mode: Secure.getItem("theme") || "System",
@@ -207,42 +204,6 @@ export function Field({
     />
   );
 }
-export function Photo({ bucket, path }: { bucket: string; path: string }) {
-  const c = usePalette();
-  const [zoom, set] = useState(false);
-  const q = useQuery({
-    queryKey: ["photo", bucket, path],
-    queryFn: async () =>
-      (await result(db.storage.from(bucket).createSignedUrl(path, 60)))
-        .signedUrl,
-  });
-  if (!q.data) return <T>{q.error ? "Image unavailable" : "Loading image…"}</T>;
-  const image = (
-    <Image
-      source={{ uri: q.data }}
-      resizeMode="contain"
-      style={{ height: 220, width: "100%", borderRadius: 12 }}
-    />
-  );
-  return (
-    <>
-      <Pressable onPress={() => set(true)}>{image}</Pressable>
-      <Modal visible={zoom} onRequestClose={() => set(false)}>
-        <ScrollView style={{ backgroundColor: c.bg, paddingTop: 32 }}>
-          <B label="Close" on={() => set(false)} />
-          <ScrollView horizontal>
-            <Image
-              source={{ uri: q.data }}
-              resizeMode="contain"
-              style={{ width: 900, height: 780 }}
-            />
-          </ScrollView>
-        </ScrollView>
-      </Modal>
-    </>
-  );
-}
-
 type Prompt = {
   title: string;
   message: string;

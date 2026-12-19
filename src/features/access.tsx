@@ -543,7 +543,7 @@ export function Login() {
                   }
                 >
                   <T color={c.muted} size={13}>
-                    Login help · v0.8.1
+                    Login help · v0.8.2
                   </T>
                 </Pressable>
               </View>

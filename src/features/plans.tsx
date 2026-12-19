@@ -1,3 +1,4 @@
+import { Photo } from "../components/Photo";
 import { Badge, Chips } from "../components/trading";
 import { prices } from "../services/pricing";
 import { Price, useCatalog } from "./groups";
@@ -8,7 +9,6 @@ import {
   T,
   Card,
   Row,
-  Photo,
   usePalette,
   Field,
   Toggle,
@@ -52,7 +52,7 @@ function Editor({
       o?.discount ? money(o.price - o.discount) : "",
     ),
     [active, toggle] = useState<boolean>(plan.enabled ?? true);
-  let preview:ReturnType<typeof prices>|undefined,
+  let preview: ReturnType<typeof prices> | undefined,
     problem = "";
   try {
     preview = prices(original, offer);
@@ -185,7 +185,7 @@ export function Plans({
     set({});
     top();
   };
-  useLayer(!!group && group!==initial, () => {
+  useLayer(!!group && group !== initial, () => {
     select("");
     top();
   });
@@ -337,7 +337,7 @@ export function Plans({
         {groups.state}
         {groups.rows.map((g) => (
           <Card key={g.id}>
-            {!!g.image_path && (
+            {(admin || g.member) && !!g.image_path && (
               <Photo bucket="group-images" path={g.image_path} />
             )}
             <Row>
@@ -392,7 +392,7 @@ export function Plans({
         }}
       />
       {groups.state}
-      {!groups.state&&!selected&&<T>Group unavailable</T>}
+      {!groups.state && !selected && <T>Group unavailable</T>}
       {selected && (
         <>
           <Card>

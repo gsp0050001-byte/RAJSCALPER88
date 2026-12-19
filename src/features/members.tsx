@@ -1,14 +1,15 @@
+import { Photo } from "../components/Photo";
 import { useQuery } from "@tanstack/react-query";
 import { useCatalog } from "./groups";
 import { useLayer } from "../hooks/navigation";
 import { Badge, Metrics } from "../components/trading";
-import { View, Linking, Image } from "react-native";
+import { View, Linking } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Section, usePalette, dialog } from "../components/ui";
 import { register, registrationStatus } from "../services/push";
 import { result } from "../services/db";
 import { useEffect, useState } from "react";
-import { B, T, Card, Row, Photo } from "../components/ui";
+import { B, T, Card, Row } from "../components/ui";
 import { db, upload } from "../services/db";
 import { useFields, useRows, cash } from "../hooks/data";
 export function Groups({
@@ -58,7 +59,7 @@ export function Groups({
             />
           </Row>
           {!!g.description && <T>{g.description}</T>}
-          {!!g.image_path && (
+          {g.member && !!g.image_path && (
             <Photo bucket="group-images" path={g.image_path} />
           )}
           {!g.is_free && (
@@ -120,17 +121,6 @@ export function Profile({
     queryFn: registrationStatus,
     refetchInterval: 20000,
   });
-  const avatar = useQuery({
-    queryKey: ["portrait", uid, user?.avatar],
-    enabled: !!user?.avatar,
-    queryFn: async () =>
-      (
-        await result(
-          db.storage.from("avatars").createSignedUrl(user.avatar, 600),
-        )
-      ).signedUrl,
-    refetchInterval: 480000,
-  });
   if (!user) return profiles.state;
   const save = (values: any) =>
     profiles.run(db.from("profiles").update(values).eq("id", uid));
@@ -147,18 +137,8 @@ export function Profile({
     <>
       <Card>
         <Row>
-          {user.avatar && avatar.data ? (
-            <Image
-              accessibilityLabel="Profile photo"
-              source={{ uri: avatar.data }}
-              style={{
-                height: 74,
-                width: 74,
-                borderRadius: 37,
-                borderColor: c.green,
-                borderWidth: 2,
-              }}
-            />
+          {user.avatar ? (
+            <Photo bucket="avatars" path={user.avatar} compact />
           ) : (
             <View
               style={{

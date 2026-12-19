@@ -20,6 +20,7 @@ function load(path, modules, now = () => 0) {
     process: { env: modules.env || {} },
     require: (key) => modules[key] || {},
     performance: { now },
+    fetch: modules.fetch,
   });
   return exports;
 }
@@ -645,4 +646,96 @@ test("Only a successful PKCE exchange with a confirmed user shows success", asyn
   for (const value of ["expired", "offline", "unconfirmed"])
     assert.equal(await confirmLink(value), false);
   assert.equal(await confirmLink("confirmed"), true);
+});
+
+test("Media fits portrait, square, screenshot and 4K chart without distortion", () => {
+  const { fit, transform, initial } = load("src/services/media.ts", {}),
+    center = { x: 0, y: 0 };
+  for (const [w, h] of [
+    [3840, 2160],
+    [1024, 1536],
+    [1024, 1024],
+    [1080, 2460],
+    [9000, 450],
+  ]) {
+    for (const [width, height] of [
+      [360, 680],
+      [740, 310],
+    ]) {
+      const f = { width, height, ratio: w / h },
+        size = fit(f);
+      assert.ok(size.width <= width + 0.001 && size.height <= height + 0.001);
+      assert.ok(Math.abs(size.width / size.height - f.ratio) < 0.0001);
+      const zoom = transform(f, initial, center, center, 3);
+      assert.equal(zoom.scale, 3);
+      const pan = transform(f, zoom, center, { x: 9000, y: -9000 }, 1);
+      assert.equal(pan.x, Math.max(0, (size.width * 3 - width) / 2));
+      assert.equal(-pan.y || 0, Math.max(0, (size.height * 3 - height) / 2));
+      const reset = transform(f, pan, center, center, 0.01);
+      assert.equal(reset.scale, 1);
+      assert.ok(Math.abs(reset.x) + Math.abs(reset.y) < 0.001);
+      assert.equal(transform(f, zoom, center, center, 9).scale, 8);
+    }
+  }
+});
+test("Upload type comes from actual JPEG, WebP or PNG bytes", () => {
+  const { imageType } = load("src/services/media.ts", {});
+  const png = readFileSync("assets/trading.png");
+  assert.equal(imageType(Uint8Array.from(png).buffer), "image/png");
+  assert.equal(
+    imageType(new Uint8Array([255, 216, 255, 224]).buffer),
+    "image/jpeg",
+  );
+  assert.equal(
+    imageType(new TextEncoder().encode("RIFF1234WEBP").buffer),
+    "image/webp",
+  );
+  assert.throws(() =>
+    imageType(new TextEncoder().encode("not an image").buffer),
+  );
+});
+
+test("Upload keeps original bytes, canonical MIME and owner path, rejects oversize files and handles cancellation", async () => {
+  let selected, options, saved;
+  const payload = Uint8Array.from(readFileSync("assets/trading.png")).buffer;
+  const storage = {
+    from(bucket) {
+      return {
+        async upload(path, bytes, opts) {
+          saved = { bucket, path, bytes, opts };
+          return { error: null };
+        },
+      };
+    },
+  };
+  const { upload } = load("src/services/db.ts", {
+    "expo-image-picker": {
+      launchImageLibraryAsync: async (o) => {
+        options = o;
+        return selected;
+      },
+    },
+    "react-native": { AppState: { addEventListener() {} } },
+    "@supabase/supabase-js": { createClient: () => ({ storage }) },
+    "./media": load("src/services/media.ts", {}),
+    fetch: async () => ({ arrayBuffer: async () => payload }),
+  });
+  selected = { canceled: true };
+  assert.equal(await upload("charts", "owner"), undefined);
+  assert.equal(saved, undefined);
+  selected = {
+    assets: [
+      { uri: "local", mimeType: "image/jpeg", fileSize: payload.byteLength },
+    ],
+  };
+  const path = await upload("charts", "owner");
+  assert.match(path, /^owner\/.+\.png$/);
+  assert.equal(options.quality, 1);
+  assert.equal(options.allowsEditing, false);
+  assert.equal(saved.bytes, payload);
+  assert.equal(saved.opts.upsert, false);
+  assert.equal(saved.opts.contentType, "image/png");
+  selected.assets[0].fileSize = 17 * 1024 * 1024;
+  await assert.rejects(upload("charts", "owner"), /16 MB/);
+  await assert.rejects(upload("avatars", "owner"), /5 MB/);
 });

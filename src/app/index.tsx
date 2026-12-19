@@ -1,3 +1,4 @@
+import { Photo } from "../components/Photo";
 import { useNotificationReads } from "../hooks/notificationReads";
 import * as Secure from "expo-secure-store";
 import { GroupManagement } from "../features/groups";
@@ -522,7 +523,6 @@ function TargetNotice({ event, close }: { event: any; close: () => void }) {
     </Modal>
   );
 }
-import { Photo } from "../components/ui";
 
 function PostDetails({
   postId,
@@ -584,9 +584,9 @@ function PostDetails({
                 </T>
               </>
             )}
-            {q.data.post_images?.[0] && (
-              <Photo bucket="charts" path={q.data.post_images[0].path} />
-            )}
+            {q.data.post_images?.map((i: { path: string }) => (
+              <Photo key={i.path} bucket="charts" path={i.path} />
+            ))}
           </>
         )
       )}
