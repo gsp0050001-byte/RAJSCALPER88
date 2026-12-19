@@ -505,3 +505,93 @@ test("Profile renders live memberships and independent device and account states
     .on();
   assert.equal(opened, "g");
 });
+
+function recoveryHarness(code) {
+  const slots = [],
+    calls = [];
+  let cursor = 0;
+  const jsx = (type, props) => ({ type, props });
+  const auth = {
+    async exchangeCodeForSession(value) {
+      calls.push("exchange");
+      return value === "valid"
+        ? { data: { session: {} } }
+        : { error: {}, data: { session: null } };
+    },
+    async updateUser() {
+      calls.push("update");
+      return { error: null };
+    },
+  };
+  const Reset = load("src/app/reset.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    react: {
+      useState(initial) {
+        const i = cursor++;
+        slots[i] ??= initial;
+        return [slots[i], (value) => (slots[i] = value)];
+      },
+      useRef(initial) {
+        const i = cursor++;
+        return (slots[i] ??= { current: initial });
+      },
+      useEffect(fn) {
+        fn();
+      },
+    },
+    "expo-router": {
+      useRouter: () => ({ replace: (path) => calls.push(path) }),
+      useLocalSearchParams: () => ({ code }),
+    },
+    "../components/ui": { usePalette: () => ({}) },
+    "../services/db": { db: { auth } },
+  }).default;
+  const collect = (node) =>
+    Array.isArray(node)
+      ? node.flatMap(collect)
+      : node?.props
+        ? [node.props, ...collect(node.props.children)]
+        : [];
+  function render() {
+    cursor = 0;
+    return collect(Reset());
+  }
+  render();
+  return {
+    calls,
+    render,
+    control: (label) => render().find((x) => x.label === label),
+  };
+}
+test("Recovery rejects absent and expired links without changing credentials", async () => {
+  for (const code of [undefined, "expired"]) {
+    const h = recoveryHarness(code);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(
+      h.render().some((x) => String(x.children).includes("invalid or expired")),
+    );
+    assert.equal(h.control("Save password"), undefined);
+    assert.deepEqual(h.calls, code ? ["exchange"] : []);
+  }
+});
+test("Recovery exchanges once, rejects invalid input, saves matching passwords and returns home", async () => {
+  const h = recoveryHarness("valid");
+  await new Promise((resolve) => setImmediate(resolve));
+  const fill = (a, b) => {
+    h.control("New password").on(a);
+    h.control("Confirm new password").on(b);
+  };
+  for (const pair of [
+    ["short", "short"],
+    ["long-enough", "different"],
+  ]) {
+    fill(...pair);
+    await assert.rejects(h.control("Save password").on(), /eight characters/);
+  }
+  assert.deepEqual(h.calls, ["exchange"]);
+  fill("test-only-password", "test-only-password");
+  await h.control("Save password").on();
+  assert.equal(h.control("New password"), undefined);
+  h.control("Continue").on();
+  assert.deepEqual(h.calls, ["exchange", "update", "/"]);
+});
