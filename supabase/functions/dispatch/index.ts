@@ -63,7 +63,19 @@ Deno.serve(async (req) => {
     const batch = new Map<string, Job[]>();
     for (const row of data as Job[])
       batch.set(row.job, [...(batch.get(row.job) || []), row]);
+    const ids = new Map<string, string>();
+    if (batch.size) {
+      const lookup = await db
+        .from("delivery_jobs")
+        .select("id,notification_id")
+        .in("id", Array.from(batch.keys()));
+      if (lookup.error) throw lookup.error;
+      for (const item of lookup.data ?? [])
+        ids.set(item.id, item.notification_id);
+    }
     async function send(row: Job) {
+      const notificationId = ids.get(row.job);
+      if (!notificationId) return false;
       const response = await fetch(
         "https://fcm.googleapis.com/v1/projects/rajscalper88/messages:send",
         {
@@ -78,7 +90,12 @@ Deno.serve(async (req) => {
               token: row.token,
               notification: { title: "RAJSCALPER88", body: row.body },
               data: {
-                body: JSON.stringify({ screen: "inbox", postId: row.post_id }),
+                notificationId,
+                body: JSON.stringify({
+                  screen: "inbox",
+                  postId: row.post_id,
+                  notificationId,
+                }),
                 screen: "inbox",
                 postId: row.post_id || "",
               },

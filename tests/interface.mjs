@@ -175,7 +175,9 @@ test("Android notification registration, rotation, tap routing and logout", asyn
     "./db": { db, result: async (x) => x },
   });
   const tick = () => new Promise((resolve) => setImmediate(resolve));
-  const stop = push.observeNotifications("test", (id) => opened.push(id));
+  const stop = push.observeNotifications("test", (id, alertId) =>
+    opened.push([id, alertId]),
+  );
   await tick();
   token = "second";
   rotate({ data: token, type: "android" });
@@ -192,7 +194,11 @@ test("Android notification registration, rotation, tap routing and logout", asyn
         identifier: "retry",
         content: {
           data: {
-            body: JSON.stringify({ screen: "inbox", postId: "retry-post" }),
+            body: JSON.stringify({
+              screen: "inbox",
+              postId: "retry-post",
+              notificationId: "specific",
+            }),
           },
         },
       },
@@ -220,7 +226,11 @@ test("Android notification registration, rotation, tap routing and logout", asyn
       },
     },
   });
-  assert.deepEqual(opened, ["private", "retry-post", "native-post"]);
+  assert.deepEqual(opened, [
+    ["private", undefined],
+    ["retry-post", "specific"],
+    ["native-post", undefined],
+  ]);
   stop();
   await push.register(false);
   assert.equal(stored.size, 0);
@@ -229,5 +239,45 @@ test("Android notification registration, rotation, tap routing and logout", asyn
     ["register_device", "first", true],
     ["register_device", "second", false],
     ["register_device", "second", true],
+  ]);
+});
+
+test("Reads use the account and notification ID and never clear ambiguous legacy posts", async () => {
+  const updates = [];
+  let matches = [];
+  const db = {
+    from(name) {
+      assert.equal(name, "notifications");
+      const filters = {};
+      return {
+        select() {
+          return this;
+        },
+        eq(k, v) {
+          filters[k] = v;
+          return this;
+        },
+        limit() {
+          return matches;
+        },
+        update(value) {
+          assert.equal(value.seen, true);
+          updates.push(filters);
+          return this;
+        },
+      };
+    },
+  };
+  const { markOpened } = load("src/hooks/notificationReads.ts", {
+    "../services/db": { db, result: async (q) => q },
+  });
+  await markOpened("test", { id: "a", postId: "same" });
+  matches = [{ id: "a" }, { id: "b" }];
+  await markOpened("test", { postId: "same" });
+  matches = [{ id: "c" }];
+  await markOpened("test", { postId: "legacy" });
+  assert.deepEqual(updates, [
+    { user_id: "test", id: "a", seen: false },
+    { user_id: "test", id: "c", seen: false },
   ]);
 });

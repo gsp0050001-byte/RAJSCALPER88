@@ -35,7 +35,7 @@ export async function register(enable: boolean, ask = true) {
 
 export function observeNotifications(
   uid: string,
-  open: (postId?: string) => void,
+  open: (postId?: string, notificationId?: string) => void,
 ) {
   let active = true;
   async function sync(ask: boolean) {
@@ -71,7 +71,11 @@ export function observeNotifications(
     if ((payload?.screen ?? native?.screen) !== "inbox") return;
     const id = payload?.postId ?? native?.postId;
     if (key) handled.add(key);
-    open(typeof id === "string" && id ? id : undefined);
+    const alertId = payload?.notificationId ?? native?.notificationId;
+    open(
+      typeof id === "string" && id ? id : undefined,
+      typeof alertId === "string" && alertId ? alertId : undefined,
+    );
     void Notifications.clearLastNotificationResponseAsync().catch(() => {});
   };
   const received =

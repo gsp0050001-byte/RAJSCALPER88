@@ -414,7 +414,7 @@ export function Login() {
                   }
                 >
                   <T color={c.muted} size={13}>
-                    Login help · v0.7.2
+                    Login help · v0.7.3
                   </T>
                 </Pressable>
               </View>

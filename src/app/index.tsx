@@ -1,3 +1,4 @@
+import { useNotificationReads } from "../hooks/notificationReads";
 import { GroupManagement } from "../features/groups";
 import { Brand, Navigation } from "../components/trading";
 import { Login } from "../features/access";
@@ -153,9 +154,11 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         : x.post_id
           ? "Broadcasts"
           : "Billing";
+  const reads = useNotificationReads(uid);
   const [target, showTarget] = useState<any>(null);
   useEffect(() => {
-    const stop = observeNotifications(uid, (postId) => {
+    const stop = observeNotifications(uid, (postId, id) => {
+      if (id || postId) reads.mark({ id, postId });
       showTarget(null);
       if (!postId) {
         go("Notifications");
@@ -186,7 +189,8 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
           const row = event.new as any;
           if (event.eventType === "INSERT" && row.message?.includes("Target"))
             showTarget(row);
-          refresh();
+          if (event.eventType === "UPDATE") void reads.sync();
+          else refresh();
         },
       )
       .on(
@@ -207,7 +211,9 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
             void cache.invalidateQueries({ queryKey: [key] });
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") void reads.sync();
+      });
     return () => {
       stop();
       void db.removeChannel(channel);
@@ -220,6 +226,7 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
         db
           .from("notifications")
           .select("*")
+          .eq("user_id", uid)
           .order("created_at", { ascending: false })
           .limit(60),
       ),
@@ -268,17 +275,28 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
           {admin && !history.slice(1).length && <T color={c.gold}>Admin</T>}
         </View>
         <Pressable
-          accessibilityLabel="Notifications"
+          accessibilityLabel={
+            "Notifications, " + (reads.unread ?? 0) + " unread"
+          }
+          style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
           onPress={() => go("Notifications")}
           hitSlop={12}
         >
           <Ionicons
             name="notifications-outline"
             size={25}
-            color={inbox.data?.some((x: any) => !x.seen) ? c.green : c.text}
+            color={reads.unread ? c.green : c.text}
           />
+          {!!reads.unread && (
+            <T bold color={c.green}>
+              {reads.unread}
+            </T>
+          )}
         </Pressable>
       </View>
+      {reads.failed && (
+        <B label="Read status not saved · Retry" on={reads.retry} />
+      )}
       <ScrollView
         style={{ flex: 1 }}
         ref={list}
@@ -295,12 +313,21 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
       >
         <T size={22} bold>
           {page}
+          {page === "Notifications" && reads.unread !== undefined
+            ? ` · ${reads.unread} unread`
+            : ""}
         </T>
         {page === "Notification details" && (
           <PostDetails key={group} postId={group} close={back} />
         )}
         {target && (
-          <TargetNotice event={target} close={() => showTarget(null)} />
+          <TargetNotice
+            event={target}
+            close={() => {
+              reads.mark({ id: target.id });
+              showTarget(null);
+            }}
+          />
         )}
         {page === "Notifications" && (
           <>
@@ -311,7 +338,8 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
                   db
                     .from("notifications")
                     .update({ seen: true })
-                    .eq("user_id", uid),
+                    .eq("user_id", uid)
+                    .eq("seen", false),
                 );
                 await refresh();
               }}
@@ -344,10 +372,19 @@ function Home({ uid, admin }: { uid: string; admin: boolean }) {
               .map((x: any) => (
                 <Card key={x.id}>
                   <T color={x.seen ? c.muted : c.green}>{x.message}</T>
+                  {!x.post_id && !x.seen && (
+                    <B
+                      label="Mark as read"
+                      on={() => reads.mark({ id: x.id })}
+                    />
+                  )}
                   {x.post_id && (
                     <B
                       label="View update"
-                      on={() => go("Notification details", x.post_id)}
+                      on={() => {
+                        reads.mark({ id: x.id });
+                        go("Notification details", x.post_id);
+                      }}
                     />
                   )}
                   <T size={12}>{new Date(x.created_at).toLocaleString()}</T>
@@ -503,24 +540,6 @@ function PostDetails({
       ),
   });
   const s = q.data?.signals;
-  const cache = useQueryClient();
-  const viewed = useRef(false);
-  function displayed() {
-    if (viewed.current || AppState.currentState !== "active") return;
-    viewed.current = true;
-    void db.auth.getSession().then(({ data }) => {
-      if (!data.session) return;
-      void db
-        .from("notifications")
-        .update({ seen: true })
-        .eq("user_id", data.session.user.id)
-        .eq("post_id", postId)
-        .eq("seen", false)
-        .then(({ error }) => {
-          if (!error) void cache.invalidateQueries({ queryKey: ["alerts"] });
-        });
-    });
-  }
   return (
     <Card>
       {message && (
@@ -539,7 +558,7 @@ function PostDetails({
       ) : (
         q.data && (
           <>
-            <View onLayout={displayed} style={{ gap: 12 }}>
+            <View style={{ gap: 12 }}>
               <T bold size={22} color={c.green}>
                 {q.data.title}
               </T>

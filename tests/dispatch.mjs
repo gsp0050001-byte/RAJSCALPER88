@@ -32,6 +32,9 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
       };
     },
     from: (table) => ({
+      select: () => ({
+        in: async () => ({ data: [{ id: "job", notification_id: "alert" }] }),
+      }),
       insert: async (value) => {
         assert.equal(table, "delivery_receipts");
         receipt = value;
@@ -79,6 +82,8 @@ test("FCM dispatch validates its caller and routes a notification tap to the bro
   assert.equal(completed, undefined);
   assert.equal((await handle(request(env.DISPATCH_SECRET))).status, 200);
   assert.equal(validation, undefined);
+  assert.equal(message.data.notificationId, "alert");
+  assert.equal(JSON.parse(message.data.body).notificationId, "alert");
   assert.equal(message.token, "native");
   assert.equal(JSON.parse(message.data.body).postId, "post");
   assert.equal(receipt.device, "device");
