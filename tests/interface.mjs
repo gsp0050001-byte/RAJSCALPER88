@@ -17,6 +17,7 @@ function load(path, modules, now = () => 0) {
   const exports = {};
   runInNewContext(js, {
     exports,
+    process: { env: modules.env || {} },
     require: (key) => modules[key] || {},
     performance: { now },
   });
@@ -316,13 +317,15 @@ test("First installation, skip, registration, password checks, recovery request 
       usePalette: () => ({ dark: true }),
     },
     "../hooks/navigation": { useScreenBack() {} },
+    "../services/authLinks": load("src/services/authLinks.ts", {}),
     "../services/db": {
       configured: true,
+      googleEnabled: async () => false,
       rememberSession: (v) => calls.push(v),
       db: {
         auth: {
           signUp: async (x) => {
-            calls.push(x.options.data.display_name);
+            calls.push(x.options.emailRedirectTo, x.options.data.display_name);
             return { data: { session: null } };
           },
           signInWithPassword: async (x) => {
@@ -380,7 +383,7 @@ test("First installation, skip, registration, password checks, recovery request 
   assert.equal(calls.length, 0);
   fill("Confirm password", "test-pass1");
   await submit();
-  assert.equal(calls.at(-1), "Test member");
+  assert.deepEqual(calls.slice(-2), ["rajscalper88:///verify", "Test member"]);
   await find((p) => p.label === "Forgot password?").on();
   assert.equal(calls.at(-1), "rajscalper88:///reset");
   find((p) => p.accessibilityRole === "checkbox").onPress();
@@ -594,4 +597,52 @@ test("Recovery exchanges once, rejects invalid input, saves matching passwords a
   assert.equal(h.control("New password"), undefined);
   h.control("Continue").on();
   assert.deepEqual(h.calls, ["exchange", "update", "/"]);
+});
+
+test("Callback destinations stay isolated and reject invalid or ambiguous links", () => {
+  const { redirects, callbackCode } = load("src/services/authLinks.ts", {});
+  const dev = load("src/services/authLinks.ts", {
+    env: { EXPO_PUBLIC_APP_ENV: "development" },
+  });
+  for (const route of ["reset", "verify", "oauth"]) {
+    assert.equal(redirects[route], "rajscalper88:///" + route);
+    assert.equal(dev.redirects[route], "rajscalper88-dev:///" + route);
+  }
+  for (const p of [
+    {},
+    { code: " " },
+    { code: ["a", "b"] },
+    { code: "a", error_code: "otp_expired" },
+    { error: "access_denied" },
+    { access_token: "untrusted" },
+  ])
+    assert.equal(callbackCode(p), null);
+  assert.equal(callbackCode({ code: "one" }), "one");
+});
+test("Only a successful PKCE exchange with a confirmed user shows success", async () => {
+  const { confirmLink } = load("src/features/authCallback.tsx", {
+    "../services/db": {
+      db: {
+        auth: {
+          async exchangeCodeForSession(code) {
+            if (code === "offline") throw Error();
+            if (code === "expired") return { error: true };
+            return {
+              data: {
+                session: {
+                  user: {
+                    email_confirmed_at:
+                      code === "confirmed" ? "2026-01-01" : null,
+                  },
+                },
+              },
+            };
+          },
+        },
+      },
+    },
+  });
+  for (const value of ["expired", "offline", "unconfirmed"])
+    assert.equal(await confirmLink(value), false);
+  assert.equal(await confirmLink("confirmed"), true);
 });

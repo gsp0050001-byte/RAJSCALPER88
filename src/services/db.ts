@@ -70,3 +70,11 @@ export async function upload(bucket: string, uid: string) {
   );
   return path;
 }
+
+export async function googleEnabled() {
+  if (!configured || !key) return false;
+  const response = await fetch(url + "/auth/v1/settings", {
+    headers: { apikey: key },
+  });
+  return response.ok && (await response.json()).external?.google === true;
+}

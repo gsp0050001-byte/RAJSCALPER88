@@ -1,3 +1,6 @@
+import { redirects } from "../services/authLinks";
+import { Linking } from "react-native";
+import { googleEnabled } from "../services/db";
 import { Artwork, Wizard } from "./welcome";
 import * as Secure from "expo-secure-store";
 import { rememberSession } from "../services/db";
@@ -86,6 +89,32 @@ export function Login() {
   const submitting = useRef(false);
   const confirmation = useRef<TextInput>(null);
   const passwordInput = useRef<TextInput>(null);
+  const [google, setGoogle] = useState(false);
+  useEffect(() => {
+    googleEnabled()
+      .then(setGoogle)
+      .catch(() => setGoogle(false));
+  }, []);
+  async function startGoogle() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    warn("");
+    try {
+      rememberSession(remember);
+      const { data, error } = await db.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: redirects.oauth, skipBrowserRedirect: true },
+      });
+      if (error || !data.url) throw error;
+      await Linking.openURL(data.url);
+    } catch {
+      warn("Google sign-in is unavailable. Try again or use email.");
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
   async function submit() {
     if (submitting.current) return;
     submitting.current = true;
@@ -118,14 +147,17 @@ export function Login() {
     const { data, error } = reg
       ? await db.auth.signUp({
           ...credentials,
-          options: { data: { display_name: name.trim() } },
+          options: {
+            emailRedirectTo: redirects.verify,
+            data: { display_name: name.trim() },
+          },
         })
       : await db.auth.signInWithPassword(credentials);
     if (error) return warn(error.message);
     if (reg && !data.session) {
       navigate("login");
       inform(
-        "Check your inbox and confirm your email, then return here to sign in.",
+        "Open the newest confirmation email on this phone to finish signing in.",
       );
     }
   }
@@ -262,7 +294,7 @@ export function Login() {
       return warn("Enter your email first.");
     rememberSession(true);
     const { error } = await db.auth.resetPasswordForEmail(address, {
-      redirectTo: "rajscalper88:///reset",
+      redirectTo: redirects.reset,
     });
     if (error) throw error;
     warn("");
@@ -479,6 +511,9 @@ export function Login() {
                   {busy ? "Please wait…" : reg ? "Sign up" : "Sign in"}
                 </Text>
               </TouchableOpacity>
+              {google && !reg && !typing && (
+                <B label="Continue with Google" on={startGoogle} />
+              )}
               {notice ? <T color={c.green}>{notice}</T> : null}
               {message}
               {reg && !typing && (
@@ -508,7 +543,7 @@ export function Login() {
                   }
                 >
                   <T color={c.muted} size={13}>
-                    Login help · v0.8.0
+                    Login help · v0.8.1
                   </T>
                 </Pressable>
               </View>
